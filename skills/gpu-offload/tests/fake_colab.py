@@ -128,7 +128,7 @@ def main():
         m.pop(s, None)
         MAP.write_text(json.dumps(m))
     elif cmd == "usage":
-        print("[colab] usage: 100 units")
+        print("Current balance: 100.0 compute units")
     elif cmd == "upload":
         vm = vm_dir(s)
         src, dst = positional(rest)

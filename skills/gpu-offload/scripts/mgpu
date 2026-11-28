@@ -1,0 +1,1049 @@
+#!/usr/bin/env python3
+"""mgpu: run GPU jobs on Modal Sandboxes, with cgpu's commands and semantics.
+
+The command contract (arguments, exit codes, key output lines) is shared with
+cgpu and written down in references/helper-contract.md: a driver switches
+provider by calling a different script. Modal specifics are in
+references/modal.md. A session is one named Modal Sandbox (app "mgpu"), a
+container that runs `sleep infinity` until `down` or its --max-life runs out.
+Billing runs from container start to termination.
+
+Commands after `--` are an argv, run without a shell. For pipes, globs or `&&`,
+say so explicitly: `-- bash -c 'pip list | grep torch'`.
+
+Usage:
+  mgpu up SESSION GPU [--retry-for 6h] [--max-life 12h] [--cpu N] [--memory GIB]
+                      [--image REF] [--volume NAME | --no-volume]
+                                          GPU: T4 L4 A10 L40S A100-40GB A100-80GB
+                                          RTX-PRO-6000 (alias G4) H100 H100! H200 B200 B300 cpu
+  mgpu push SESSION LOCAL [REMOTE]        file or dir (dirs are tarred); default /workspace/<basename>
+  mgpu secrets SESSION [kaggle] [hf]      copy ~/.kaggle/kaggle.json / HF token into the sandbox
+  mgpu setup SESSION [-- ARGS]            fingerprint, then `envsetup install ARGS`
+  mgpu start SESSION [--cwd DIR] -- CMD   start CMD as a background job (one per session)
+  mgpu logs SESSION [-n N] [--full]       tail the current job's log
+  mgpu wait SESSION [--poll S] [--timeout S]  block until the job ends; exits with
+                                          its code, or 124 if --timeout runs out
+  mgpu kill SESSION                       stop the job (SIGTERM, then SIGKILL if needed)
+  mgpu pull SESSION REMOTE LOCAL          file: to LOCAL, or into it if LOCAL is a dir
+                                          or ends in /; dir: its contents into LOCAL
+  mgpu sh SESSION [--timeout S] -- CMD    run a short command (works while a job runs)
+  mgpu claim SESSION TOKEN                claim an idle session for a driver
+  mgpu release SESSION TOKEN              release that driver's claim
+  mgpu down SESSION                       terminate the sandbox (stops billing)
+  mgpu ls                                 live sessions + this billing cycle's spend
+  mgpu info SESSION --json                provider, gpu, remote_root, state, cost
+
+Env: MGPU_MAX_LIFE (default 12h) caps a sandbox's life, so a forgotten session
+     stops billing on its own; MGPU_START_WAIT (default 60) is how long `start`
+     waits for the job to confirm; MGPU_BACKEND=path/to/fake.py swaps the Modal
+     backend for a test double.
+"""
+import argparse
+import fcntl
+import importlib.util
+import json
+import os
+import re
+import shlex
+import sys
+import tarfile
+import tempfile
+import threading
+import time
+import uuid
+from functools import partial
+from importlib.machinery import SourceFileLoader
+from pathlib import Path, PurePosixPath
+
+print = partial(print, flush=True)
+
+HERE = Path(__file__).resolve().parent
+ENVSETUP = HERE / "envsetup"
+STATE_DIR = Path.home() / ".cache" / "mgpu"
+APP_NAME = os.environ.get("MGPU_APP", "mgpu")  # sandboxes live in this Modal app
+EX_TEMPFAIL = 75  # `up`: the GPU never got capacity; nothing ran, nothing billed
+EX_LOST = 3       # the job or the sandbox is gone
+TAIL_BYTES = 256 * 1024
+BEAT_STALE = 180
+START_WAIT = int(os.environ.get("MGPU_START_WAIT", 60))
+TERM_GRACE = float(os.environ.get("MGPU_TERM_GRACE", 5))
+KILL_WAIT = float(os.environ.get("MGPU_KILL_WAIT", 5))
+TRANSPORT_TRIES = 5
+RETRY_BASE = float(os.environ.get("MGPU_RETRY_BASE", 2))  # backoff: base * 2**attempt s
+# `up` waits this long for the container to be scheduled even without
+# --retry-for: Modal queues a GPU request instead of refusing it outright.
+UP_WAIT = float(os.environ.get("MGPU_UP_WAIT", 600))
+
+# Modal `gpu=` strings. G4 is Colab's name for the same card, so a driver can
+# keep `--gpu G4`. Prices: workspace.billing.rates(), 2026-11-28, USD/hour.
+GPUS = {"T4": ("T4", 0.59), "L4": ("L4", 0.80), "A10": ("A10", 1.10),
+        "L40S": ("L40S", 1.95), "A100-40GB": ("A100-40GB", 2.10),
+        "A100-80GB": ("A100-80GB", 2.50), "RTX-PRO-6000": ("RTX-PRO-6000", 3.03),
+        "G4": ("RTX-PRO-6000", 3.03), "H100": ("H100", 3.95), "H100!": ("H100!", 3.95),
+        "H200": ("H200", 4.54), "B200": ("B200", 6.25), "B300": ("B300", 7.10),
+        "CPU": (None, 0.0)}
+# Sandboxes pay 3x list for CPU and memory ("CPU (Sandbox)" in the rates).
+CPU_RATE, MEM_RATE = 0.1419, 0.024            # per core-hour, per GiB-hour
+DEFAULT_CPU, DEFAULT_MEM = 0.125, 0.125       # Modal's minimum request (cores, GiB)
+TORCH = os.environ.get("MGPU_TORCH", "2.15.0")
+PYTHON = os.environ.get("MGPU_PYTHON", "3.12")
+
+# cgpu's push filter (Git ignore rules + credential exclusions) and duration
+# parser, shared rather than copied so the two helpers push the same files.
+_spec = importlib.util.spec_from_loader("cgpu_shared", SourceFileLoader("cgpu_shared", str(HERE / "cgpu")))
+_cgpu = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_cgpu)
+duration, project_files = _cgpu.duration, _cgpu.project_files
+
+
+def die(msg, code=1):
+    print(f"mgpu: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def say(msg, err=False):
+    print(f"[mgpu] {msg}", file=sys.stderr if err else sys.stdout)
+
+
+class Gone(Exception):
+    """The sandbox no longer exists (terminated, timed out, preempted)."""
+
+
+class Transport(Exception):
+    """A call failed without telling us anything about the sandbox."""
+
+
+class Missing(Exception):
+    """A remote path does not exist."""
+
+
+# ---------------------------------------------------------------- backend
+
+class ModalBackend:
+    """Everything mgpu asks of Modal. tests/fake_modal.py implements the same
+    methods on local directories."""
+    ROOT, HOME, TMP = "/workspace", "/root", "/tmp"
+
+    def __init__(self):
+        import modal
+        import modal.exception as mexc
+        self.modal, self.mexc = modal, mexc
+        self._app = None
+
+    def app(self):
+        if self._app is None:
+            self._app = self.modal.App.lookup(APP_NAME, create_if_missing=True)
+        return self._app
+
+    def paths(self, h):
+        return {"root": self.ROOT, "home": self.HOME, "tmp": self.TMP}
+
+    def _wrap(self, fn, *a, **kw):
+        m = self.mexc
+        try:
+            return fn(*a, **kw)
+        except (m.NotFoundError, m.SandboxTerminatedError) as e:
+            raise Gone(str(e)) from e
+        except m.SandboxFilesystemNotFoundError as e:
+            raise Missing(str(e)) from e
+        except (m.AuthError, m.InvalidError, m.PermissionDeniedError):
+            raise
+        except (m.Error, OSError, TimeoutError) as e:
+            if "already shut down" in str(e) or "not found" in str(e).lower():
+                raise Gone(str(e)) from e
+            raise Transport(f"{type(e).__name__}: {e}") from e
+
+    def image(self, ref):
+        m = self.modal
+        if ref:
+            return m.Image.from_registry(ref)
+        return (m.Image.debian_slim(python_version=PYTHON)
+                .apt_install("git", "procps", "curl")
+                .pip_install(f"torch=={TORCH}", "numpy", "uv"))
+
+    def create(self, session, gpu, *, cpu, memory, max_life, volume, image, tags):
+        m = self.modal
+        vols = {}
+        if volume:
+            vols["/vol"] = m.Volume.from_name(volume, create_if_missing=True, version=2)
+        kw = {"gpu": gpu} if gpu else {}
+        if cpu:
+            kw["cpu"] = cpu
+        if memory:
+            kw["memory"] = int(memory * 1024)
+        return m.Sandbox.create("sleep", "infinity", app=self.app(), name=session,
+                                image=self.image(image), timeout=int(max_life),
+                                volumes=vols, workdir=self.ROOT, tags=tags, **kw)
+
+    def ready(self, h, timeout):
+        """True once the container runs a command; False if it is still not
+        scheduled after `timeout` seconds (the call keeps waiting in a thread)."""
+        box = {}
+
+        def probe():
+            try:
+                box["rc"] = self.exec(h, ["true"])[0]
+            except Exception as e:  # reported through box
+                box["err"] = e
+        t = threading.Thread(target=probe, daemon=True)
+        t.start()
+        t.join(timeout)
+        if "err" in box:
+            raise box["err"]
+        return "rc" in box
+
+    def find(self, session):
+        try:
+            return self._wrap(self.modal.Sandbox.from_name, APP_NAME, session)
+        except Gone:
+            return None
+
+    def list(self):
+        out = []
+        for sb in self._wrap(lambda: list(self.modal.Sandbox.list(app_id=self.app().app_id))):
+            try:
+                tags = sb.get_tags()
+            except Exception:
+                tags = {}
+            out.append((tags.get("session", "?"), sb.object_id, tags))
+        return out
+
+    def tags(self, h):
+        return self._wrap(h.get_tags)
+
+    def set_tags(self, h, tags):
+        self._wrap(h.set_tags, tags)
+
+    def sid(self, h):
+        return h.object_id
+
+    def exec(self, h, argv, timeout=None, stream=False):
+        """Run argv; return (rc, output). stdout and stderr are merged; with
+        stream=True each line is also printed as it arrives."""
+        def go():
+            p = h.exec(*argv, timeout=timeout,
+                       stderr=self.modal.stream_type.StreamType.STDOUT)
+            chunks = []
+            for line in p.stdout:
+                chunks.append(line)
+                if stream:
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+            return p.wait(), "".join(chunks)
+        return self._wrap(go)
+
+    def put(self, h, local, remote):
+        self._wrap(h.filesystem.copy_from_local, str(local), remote)
+
+    def get(self, h, remote, local):
+        self._wrap(h.filesystem.copy_to_local, remote, str(local))
+
+    def terminate(self, h):
+        self._wrap(h.terminate, wait=True)
+
+    def spend(self):
+        """This billing cycle's figures, or None if Modal won't say."""
+        try:
+            s = self.modal.Workspace.from_context().billing.summary()
+        except Exception:
+            return None
+        return {"start": s.start.date().isoformat(), "end": s.end.date().isoformat(),
+                "metered": float(s.metered_cost), "billed": float(s.billed_cost),
+                "credits": float(s.adjustments.get("Credits", 0))}
+
+
+def load_backend():
+    path = os.environ.get("MGPU_BACKEND")
+    if not path:
+        try:
+            return ModalBackend()
+        except ImportError:
+            die("the `modal` package is missing: `pip install --user modal`, then "
+                "ask the user to run `! python3 -m modal setup` once")
+    spec = importlib.util.spec_from_file_location("mgpu_backend", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.Backend(Gone=Gone, Transport=Transport, Missing=Missing)
+
+
+B = None  # set in main()
+
+
+# ---------------------------------------------------------------- helpers
+
+def retrying(fn, what, tries=TRANSPORT_TRIES):
+    """Call fn, retrying transport errors with backoff. Gone propagates."""
+    for attempt in range(1, tries + 1):
+        try:
+            return fn()
+        except Transport as e:
+            if attempt == tries:
+                die(f"{what}: transport error after {tries} attempts: {e}")
+            say(f"{what}: transport error ({e}); retry {attempt}/{tries - 1}", err=True)
+            time.sleep(min(RETRY_BASE * 2 ** attempt, 30))
+
+
+def gone(session):
+    die(f"session '{session}' is gone (sandbox terminated, timed out or preempted); "
+        "see `mgpu ls`", EX_LOST)
+
+
+def handle(session):
+    h = retrying(lambda: B.find(session), "looking up the session")
+    if h is None:
+        gone(session)
+    return h
+
+
+def call(session, fn, what):
+    try:
+        return retrying(fn, what)
+    except Gone:
+        gone(session)
+
+
+def rexec(session, h, argv, timeout=120, stream=False, what="remote command"):
+    return call(session, lambda: B.exec(h, argv, timeout=timeout, stream=stream), what)
+
+
+def state_file(session):
+    return STATE_DIR / f"{session}.json"
+
+
+def load_job(session):
+    p = state_file(session)
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+def save_job(session, job):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = state_file(session).with_suffix(".tmp")
+    tmp.write_text(json.dumps(job))
+    os.replace(tmp, state_file(session))
+
+
+def current_job(session):
+    job = load_job(session)
+    if job is None:
+        die(f"no job recorded for session '{session}' (start one with `mgpu start`)")
+    return job
+
+
+def session_lock(session):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    lock = open(STATE_DIR / f"{session}.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        die(f"another `mgpu up/start/push/down/claim/release` on '{session}' is in progress")
+    return lock
+
+
+def est_cost(tags, now=None):
+    """USD so far: GPU list price + CPU/memory requests at Sandbox rates. A
+    floor: Modal bills CPU and memory on max(request, use)."""
+    try:
+        hours = ((now or time.time()) - float(tags["started"])) / 3600
+        rate = float(tags["rate"])
+    except (KeyError, ValueError):
+        return None
+    return round(hours * rate, 4)
+
+
+def hourly(gpu_rate, cpu, mem):
+    return gpu_rate + (cpu or DEFAULT_CPU) * CPU_RATE + (mem or DEFAULT_MEM) * MEM_RATE
+
+
+def print_spend():
+    s = B.spend()
+    if s is None:
+        say("this cycle's spend: unknown (billing summary unavailable)")
+        return
+    say(f"billing cycle {s['start']}..{s['end']}: metered ${s['metered']:.2f}, free credits "
+        f"used ${-s['credits']:.2f}, billed to card ${s['billed']:.2f} (reports lag ~1h)")
+
+
+# Reads a job's state in one round trip. Clock values are the sandbox's own.
+PROBE = r"""
+import json, os, sys, time
+d = sys.argv[1]
+def rd(n):
+    try:
+        with open(os.path.join(d, n)) as f:
+            return f.read()
+    except OSError:
+        return None
+st = rd('status.json')
+print(json.dumps({'status': json.loads(st) if st else None, 'beat': rd('beat'),
+                  'claim': rd('claim') is not None, 'pid': rd('pid'), 'now': time.time()}))
+"""
+
+# The job runner, uploaded on every `start`. Same files as cgpu's job cell:
+# claim, beat, pid, log, tail, status.json (rc + error), all written atomically.
+RUNNER = r"""
+import json, os, subprocess, sys, threading, time
+jdir, cwd, cancel, tail_bytes = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+cmd = sys.argv[6:]  # sys.argv[5] == '--'
+
+def put(name, text):
+    tmp = os.path.join(jdir, '.' + name)
+    with open(tmp, 'w') as f:
+        f.write(text)
+    os.replace(tmp, os.path.join(jdir, name))
+
+def tail(log_path):
+    try:
+        with open(log_path, 'rb') as f:
+            f.seek(max(0, os.path.getsize(log_path) - tail_bytes))
+            put('tail', f.read().decode(errors='replace'))
+        put('beat', repr(time.time()))
+    except OSError:
+        pass
+
+os.makedirs(jdir, exist_ok=True)
+put('claim', '')  # before the cancel check: see settle() in mgpu
+put('beat', repr(time.time()))
+log_path = os.path.join(jdir, 'log')
+status = {'rc': None, 'error': None}
+with open(log_path, 'wb') as log:
+    if os.path.exists(cancel):
+        status = {'rc': 125, 'error': 'cancelled before it started: mgpu start gave up waiting'}
+        log.write((status['error'] + '\n').encode())
+    else:
+        try:
+            p = subprocess.Popen(cmd, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
+                                 start_new_session=True, env={**os.environ, 'PYTHONUNBUFFERED': '1'})
+        except Exception as e:
+            status = {'rc': 127, 'error': f'could not launch: {type(e).__name__}: {e}'}
+            log.write((status['error'] + '\n').encode())
+        else:
+            put('pid', str(p.pid))
+            done = threading.Event()
+            def tailer():
+                while not done.wait(2):
+                    tail(log_path)
+            t = threading.Thread(target=tailer, daemon=True)
+            t.start()
+            status['rc'] = p.wait()
+            done.set()
+            t.join()
+tail(log_path)
+put('status.json', json.dumps(status))
+"""
+
+
+def probe(session, h, job):
+    rc, out = rexec(session, h, ["python3", "-c", PROBE, job["dir"]], timeout=60,
+                    what="reading the job state")
+    try:
+        return json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        die(f"could not read the job state (exit {rc}): {out.strip()[-300:]}")
+
+
+def job_state(session, h, job):
+    """(kind, status, probe): kind is finished, running, queued, cancelled or lost."""
+    p = probe(session, h, job)
+    if p["status"] is not None:
+        return "finished", p["status"], p
+    if job.get("state") == "cancelled":
+        return "cancelled", None, p
+    if p["beat"] is None:
+        return ("queued" if job.get("state") == "submitting" else "running"), None, p
+    if p["now"] - float(p["beat"]) > BEAT_STALE:
+        return "lost", None, p
+    return "running", None, p
+
+
+def lost_msg(session, job):
+    return (f"job {job['id']} stopped updating its heartbeat without an exit status "
+            f"(runner killed? out of memory?). Its process group may still run "
+            f"(`mgpu logs {session} --full`); `mgpu kill {session}` stops it")
+
+
+def write_remote(session, h, text, remote):
+    with tempfile.NamedTemporaryFile("w", delete=False) as f:
+        f.write(text)
+    try:
+        call(session, lambda: B.put(h, f.name, remote), f"writing {remote}")
+    finally:
+        os.unlink(f.name)
+
+
+def settle(session, h, job):
+    """Resolve a start that was never confirmed: write the cancel marker, then
+    look for the runner's claim. Either we see the claim (it ran or runs) or
+    the runner sees the marker (it never runs the command)."""
+    write_remote(session, h, "cancelled by mgpu start\n", job["cancel"])
+    p = probe(session, h, job)
+    job["state"] = "started" if (p["claim"] or p["status"] is not None) else "cancelled"
+    save_job(session, job)
+    return job["state"]
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_up(a):
+    key = a.gpu.upper()
+    if key not in GPUS:
+        die(f"unknown GPU '{a.gpu}'; choose from {sorted(GPUS)}")
+    gpu, gpu_rate = GPUS[key]
+    lock = session_lock(a.session)  # noqa: F841
+    if retrying(lambda: B.find(a.session), "checking the session name") is not None:
+        die(f"session '{a.session}' already exists. Use it as is, pick another name, "
+            f"or replace it deliberately: `mgpu down {a.session}` first")
+    rate = hourly(gpu_rate, a.cpu, a.memory)
+    tags = {"mgpu": "1", "session": a.session, "gpu": gpu or "cpu", "started": "",
+            "rate": f"{rate:.4f}", "volume": a.volume or ""}
+    say(f"requesting {gpu or 'CPU-only'} sandbox '{a.session}' (≥ ${rate:.2f}/h; auto-stops "
+        f"after {a.max_life / 3600:.1f}h; the first use of an image builds it, ~1-2 min)")
+    h = call(a.session, lambda: B.create(a.session, gpu, cpu=a.cpu, memory=a.memory,
+                                         max_life=a.max_life, volume=a.volume,
+                                         image=a.image, tags=tags), "creating the sandbox")
+    job_file = state_file(a.session)
+    job_file.unlink(missing_ok=True)
+    wait = max(a.retry_for, UP_WAIT)
+    t0 = time.monotonic()
+    try:
+        ok = B.ready(h, wait)
+    except Gone:
+        die(f"the sandbox for '{a.session}' ended before it started; nothing ran", 1)
+    except Transport as e:
+        ok = None
+        say(f"could not confirm the container started ({e})", err=True)
+    if not ok:
+        # Still queued (Modal waits for capacity instead of refusing). Billing
+        # starts with the container, so cancelling now costs nothing.
+        try:
+            B.terminate(h)
+            stopped = "it was cancelled"
+        except (Gone, Transport) as e:
+            stopped = f"cancelling it failed ({e}); check `mgpu ls` and `mgpu down {a.session}`"
+        if ok is None:
+            die(f"'{a.session}' did not confirm it started; {stopped}", 1)
+        die(f"no {gpu} capacity: the container was not scheduled within {wait:.0f}s; "
+            f"{stopped}, nothing was billed. Retry later (--retry-for) or ask the user "
+            "before trying a different GPU.", EX_TEMPFAIL)
+    started = time.time()
+    say(f"container running after {time.monotonic() - t0:.0f}s; billing from now until "
+        f"`mgpu down {a.session}`")
+    if gpu:
+        fp = ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"]
+        for attempt in range(1, 4):
+            try:
+                rc, out = B.exec(h, fp, timeout=120)
+            except (Transport, OSError) as e:
+                rc, out = 1, str(e)
+            except Gone:
+                gone(a.session)
+            if rc == 0 and out.strip():
+                break
+            say(f"fingerprint check failed (exit {rc}, attempt {attempt}/3): {out.strip()}")
+        else:
+            die(f"{a.session} is running and STILL BILLING, but nvidia-smi failed 3 times; "
+                f"`mgpu down {a.session}` unless you want to inspect it", rc or 1)
+        hardware = out.strip().splitlines()[0]
+        print(hardware)
+    else:
+        hardware = "cpu"
+        print("CPU allocation (no GPU requested)")
+    tags.update(started=f"{started:.0f}", hardware=hardware[:200])
+    call(a.session, lambda: B.set_tags(h, tags), "tagging the sandbox")
+    print(f"[{a.session}] {B.sid(h)} | Hardware: {hardware} | ≥ ${rate:.2f}/h")
+
+
+def cmd_push(a):
+    src = Path(a.local).expanduser().resolve()
+    if not src.exists():
+        die(f"{src} does not exist")
+    lock = session_lock(a.session)  # noqa: F841
+    h = handle(a.session)
+    root = B.paths(h)["root"]
+    dest = a.remote or f"{root}/{src.name}"
+    if src.is_file():
+        if dest.endswith("/"):
+            dest += src.name
+        # Upload beside the destination, then rename: an interrupted push
+        # never leaves half a file under the real name.
+        part = f"{dest}.mgpu-{uuid.uuid4().hex[:8]}.part"
+        say(f"uploading {src.name} ({src.stat().st_size / 1e6:.1f} MB) -> {dest}")
+        try:
+            call(a.session, lambda: B.put(h, src, part), f"uploading {src}")
+            rc, out = rexec(a.session, h, ["mv", "-f", part, dest], what="renaming the upload")
+            if rc:
+                die(f"could not move the upload into place: {out.strip()}")
+        finally:
+            try:
+                B.exec(h, ["rm", "-f", part], timeout=60)
+            except (Gone, Transport):
+                pass
+        return
+    if not src.is_dir():
+        die(f"{src} is not a regular file or directory")
+    members = project_files(src)
+    if not members:
+        die("no project files remain after Git-ignore and credential exclusions")
+    tmp = B.paths(h)["tmp"]
+    with tempfile.TemporaryDirectory() as d:
+        tgz = Path(d) / "push.tgz"
+        with tarfile.open(tgz, "w:gz") as t:
+            for path, rel in members:
+                t.add(path, arcname=rel.as_posix(), recursive=False)
+        remote_tgz = f"{tmp}/mgpu-push-{uuid.uuid4().hex[:8]}.tgz"
+        say(f"uploading {len(members)} files ({tgz.stat().st_size / 1e6:.1f} MB packed) -> {dest}")
+        try:
+            call(a.session, lambda: B.put(h, tgz, remote_tgz), f"uploading {src}")
+            rc, out = rexec(a.session, h, ["python3", "-c",
+                            "import os,sys,tarfile\nos.makedirs(sys.argv[2],exist_ok=True)\n"
+                            "tarfile.open(sys.argv[1]).extractall(sys.argv[2],filter='fully_trusted')",
+                            remote_tgz, dest], timeout=600, what="unpacking the push")
+            if rc:
+                die(f"unpacking failed: {out.strip()}")
+        finally:
+            try:
+                B.exec(h, ["rm", "-f", remote_tgz], timeout=60)
+            except (Gone, Transport):
+                pass
+    say(f"extracted to {dest}")
+
+
+def cmd_secrets(a):
+    which = a.which or ["kaggle", "hf"]
+    h = handle(a.session)
+    p = B.paths(h)
+    kaggle_dir = Path(os.environ.get("KAGGLE_CONFIG_DIR", Path.home() / ".kaggle"))
+    files = {"kaggle": (kaggle_dir / "kaggle.json", f"{p['home']}/.kaggle/kaggle.json"),
+             "hf": (Path(os.environ.get("HF_HOME", Path.home() / ".cache/huggingface")) / "token",
+                    f"{p['home']}/.cache/huggingface/token")}
+    for w in which:
+        if w not in files:
+            die(f"unknown secret '{w}' (kaggle, hf)")
+        if not files[w][0].exists():
+            die(f"{files[w][0]} not found")
+    # Files only: never argv, env-in-command-line or logs. The upload lands in a
+    # 0700 directory, then moves into place with mode 0600.
+    for w in which:
+        local, remote = files[w]
+        stage = f"{p['tmp']}/mgpu-secret-{uuid.uuid4().hex[:8]}"
+        rc, out = rexec(a.session, h, ["install", "-d", "-m", "700", stage], what="staging")
+        if rc:
+            die(f"could not stage secrets: {out.strip()}")
+        call(a.session, lambda: B.put(h, local, f"{stage}/f"), f"uploading the {w} secret")
+        rc, out = rexec(a.session, h, ["bash", "-c",
+                        'mkdir -p "$(dirname "$2")" && install -m 600 "$1/f" "$2" && rm -rf "$1"',
+                        "_", stage, remote], what=f"installing the {w} secret")
+        if rc:
+            die(f"could not install the {w} secret: {out.strip()}")
+        say(f"installed {remote}")
+
+
+def cmd_setup(a):
+    h = handle(a.session)
+    p = B.paths(h)
+    remote = f"{p['tmp']}/mgpu-envsetup"
+    state = f"{p['root']}/.mgpu"
+    call(a.session, lambda: B.put(h, ENVSETUP, remote), "uploading envsetup")
+    rexec(a.session, h, ["mkdir", "-p", state])
+    rc, _ = rexec(a.session, h, ["python3", remote, "probe", "--json", f"{state}/env.json"],
+                  timeout=600, stream=True, what="envsetup probe")
+    if rc:
+        die(f"setup failed (exit {rc}); its reason is in the output above", rc)
+    if a.cmd:
+        rc, _ = rexec(a.session, h, ["python3", remote, "install", *a.cmd, "--report",
+                                     f"{state}/envsetup.json"],
+                      timeout=a.timeout, stream=True, what="envsetup install")
+        if rc:
+            die(f"setup failed (exit {rc}); its reason is in the output above", rc)
+
+
+def cmd_start(a):
+    if not a.cmd:
+        die("usage: mgpu start SESSION [--cwd DIR] -- CMD [ARGS...]")
+    lock = session_lock(a.session)  # noqa: F841
+    h = handle(a.session)
+    p = B.paths(h)
+    prev = load_job(a.session)
+    if prev:
+        if prev.get("state") == "submitting":
+            settle(a.session, h, prev)
+        kind, _, _ = job_state(a.session, h, prev)
+        if kind in ("running", "queued"):
+            die(f"job {prev['id']} is still {kind} on '{a.session}' (one job per session): "
+                f"`mgpu wait {a.session}` or `mgpu kill {a.session}` first")
+        if kind == "lost" and not prev.get("killed"):
+            die(lost_msg(a.session, prev) + "; then start again")
+    cwd = a.cwd or p["root"]
+    jid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
+    state = f"{p['root']}/.mgpu"
+    job = {"id": jid, "dir": f"{state}/{jid}", "cmd": shlex.join(a.cmd), "cwd": cwd,
+           "cancel": f"{p['tmp']}/mgpu-cancel-{jid}", "started": time.time(),
+           "state": "submitting"}
+    runner = f"{state}/run.py"
+    write_remote(a.session, h, RUNNER, runner)
+    # Recorded before dispatch: from here on the job may run whatever happens
+    # to this process, and the next `start` settles a record left "submitting".
+    save_job(a.session, job)
+    # setsid + nohup: the runner belongs to the sandbox, not to this exec, so
+    # it outlives the client (verified 2026-11-28).
+    launch = ["bash", "-c", 'setsid nohup "$@" >/dev/null 2>&1 </dev/null & echo launched',
+              "_", "python3", runner, job["dir"], cwd, job["cancel"], str(TAIL_BYTES), "--", *a.cmd]
+    failure = None
+    try:
+        rc, out = B.exec(h, launch, timeout=60)
+        if rc:
+            failure = f"launch exited {rc}: {out.strip()}"
+    except Gone:
+        gone(a.session)
+    except Transport as e:
+        failure = f"launch call failed ({e})"
+    deadline = time.time() + START_WAIT
+    while failure is None:
+        pr = probe(a.session, h, job)
+        if pr["claim"] or pr["status"] is not None:
+            job["state"] = "started"
+            save_job(a.session, job)
+            break
+        if time.time() >= deadline:
+            failure = f"job did not confirm within {START_WAIT}s"
+        time.sleep(1)
+    if failure:
+        if settle(a.session, h, job) == "cancelled":
+            die(failure + ". It was cancelled and will not run later")
+        say(f"{failure}, but the job did start", err=True)
+    st = probe(a.session, h, job)["status"]
+    if st and st["error"]:
+        die(f"job {jid}: {st['error']}", st["rc"])
+    say(f"job {jid} started on '{a.session}': {job['cmd']}")
+    say(f"follow with: mgpu logs {a.session}   |   mgpu wait {a.session}")
+
+
+def cat(session, h, path):
+    """Remote file text, or None if missing."""
+    rc, out = rexec(session, h, ["python3", "-c",
+                    "import sys\ntry:\n    sys.stdout.write(open(sys.argv[1],errors='replace').read())\n"
+                    "except FileNotFoundError:\n    sys.exit(44)", path], timeout=300,
+                    what=f"reading {path}")
+    return None if rc == 44 else out
+
+
+def cmd_logs(a, h=None):
+    job = current_job(a.session)
+    h = h or handle(a.session)
+    text = None if a.full else cat(a.session, h, job["dir"] + "/tail")
+    if text is not None:
+        lines = text.replace("\r", "\n").splitlines()
+        if len(text.encode()) >= TAIL_BYTES:
+            lines = lines[1:]
+            if len(lines) < a.n:
+                say(f"the log's last {TAIL_BYTES // 1024}KB hold only {len(lines)} complete "
+                    "lines; `--full` reads the whole log", err=True)
+    else:
+        text = cat(a.session, h, job["dir"] + "/log")
+        lines = text.replace("\r", "\n").splitlines() if text is not None else []
+    if lines:
+        print("\n".join(lines[-a.n:]))
+    kind, st, _ = job_state(a.session, h, job)
+    mins = (time.time() - job["started"]) / 60
+    say(f"job {job['id']}: " + {
+        "finished": lambda: f"FINISHED exit={st['rc']}" + (f" ({st['error']})" if st["error"] else ""),
+        "running": lambda: f"running ({mins:.0f} min)",
+        "queued": lambda: "start not confirmed",
+        "cancelled": lambda: "cancelled before it started",
+        "lost": lambda: "LOST: " + lost_msg(a.session, job),
+    }[kind](), err=True)
+    return kind, st
+
+
+def cmd_wait(a):
+    job = current_job(a.session)
+    h = handle(a.session)
+    deadline = a.timeout and time.time() + a.timeout
+    while (kind := job_state(a.session, h, job)[0]) in ("running", "queued"):
+        if deadline and time.time() >= deadline:
+            a.n, a.full = 20, False
+            cmd_logs(a, h)
+            die(f"job {job['id']} still {kind} after {a.timeout}s", 124)
+        time.sleep(a.poll if not deadline else max(0, min(a.poll, deadline - time.time())))
+    a.n, a.full = 40, False
+    kind, st = cmd_logs(a, h)
+    if kind != "finished":
+        die(f"job {job['id']} has no exit status ({kind})", EX_LOST)
+    rc = st["rc"]
+    sys.exit(128 - rc if rc < 0 else rc)
+
+
+def cmd_kill(a):
+    job = current_job(a.session)
+    h = handle(a.session)
+    kind, st, pr = job_state(a.session, h, job)
+    if kind == "finished":
+        say(f"job {job['id']} already finished (exit={st['rc']})")
+        return
+    if kind == "cancelled":
+        say(f"job {job['id']} was cancelled before it started")
+        return
+    pid = (pr["pid"] or "").strip()
+    if not pid.isdigit():
+        die("job has no pid yet" if not pid else f"job pid file is invalid: {pid!r}")
+
+    def signal(sig):
+        rc, out = rexec(a.session, h, ["kill", f"-{sig}", "--", f"-{pid}"], timeout=60,
+                        what=f"sending SIG{sig}")
+        return rc == 0, out
+
+    def final(wait):
+        end = time.monotonic() + wait
+        while True:
+            st = probe(a.session, h, job)["status"]
+            if st is not None or time.monotonic() >= end:
+                return st
+            time.sleep(0.25)
+
+    st, step = None, "SIGTERM"
+    sent, out = signal("TERM")
+    if sent:
+        st = final(TERM_GRACE)
+        if st is None:
+            step = "SIGKILL"
+            sent, out = signal("KILL")
+            if sent:
+                st = final(KILL_WAIT)
+    vanished = not sent and "No such process" in out
+    if not sent and not vanished:
+        die(f"could not send {step} to process group {pid}: {out.strip() or 'no confirmation'}")
+    if vanished:
+        st = final(1)
+    job["killed"] = True
+    save_job(a.session, job)
+    if st is not None:
+        how = f"finished before {step}" if vanished else (
+            "required SIGKILL" if step == "SIGKILL" else "stopped after SIGTERM")
+        say(f"job {job['id']} {how} (exit={st['rc']})")
+    elif vanished:
+        say(f"job {job['id']}: process group {pid} is gone; it left no exit status")
+    elif kind == "lost":
+        say(f"job {job['id']}: sent SIGKILL; a lost job leaves no exit status")
+    else:
+        die(f"SIGKILL sent to process group {pid}, but no final status appeared; "
+            f"inspect `mgpu logs {a.session}`", EX_LOST)
+
+
+def fetch(session, h, remote, dest):
+    """Download beside dest and rename, so an interrupted pull never leaves
+    (or overwrites a good copy with) half a file."""
+    part = dest.parent / f".{dest.name}.mgpu-{uuid.uuid4().hex[:8]}.part"
+    try:
+        call(session, lambda: B.get(h, remote, part), f"downloading {remote}")
+        os.replace(part, dest)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def cmd_pull(a):
+    h = handle(a.session)
+    local = Path(a.local).expanduser()
+    rc, out = rexec(a.session, h, ["python3", "-c",
+                    "import os,sys\np=sys.argv[1]\n"
+                    "print('dir' if os.path.isdir(p) else 'file' if os.path.isfile(p) else 'missing')",
+                    a.remote], what="checking the remote path")
+    kind = out.strip().splitlines()[-1] if out.strip() else "missing"
+    if kind == "missing":
+        die(f"{a.remote} does not exist on '{a.session}'")
+    if kind == "file":
+        into = local.is_dir() or a.local.endswith(("/", os.sep))
+        dest = local / PurePosixPath(a.remote).name if into else local
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        fetch(a.session, h, a.remote, dest)
+        say(f"{a.remote} -> {dest}")
+        return
+    # A directory: tar it remotely (works while a job runs), fetch, unpack.
+    tgz = f"{B.paths(h)['tmp']}/mgpu-pull-{uuid.uuid4().hex[:8]}.tgz"
+    try:
+        rc, out = rexec(a.session, h, ["tar", "czf", tgz, "-C", a.remote, "."], timeout=3600,
+                        what="packing the directory")
+        if rc:
+            die(f"packing {a.remote} failed: {out.strip()}")
+        with tempfile.TemporaryDirectory() as d:
+            fetch(a.session, h, tgz, Path(d) / "pull.tgz")
+            local.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(Path(d) / "pull.tgz") as t:
+                t.extractall(local, filter="data")
+    finally:
+        try:
+            B.exec(h, ["rm", "-f", tgz], timeout=60)
+        except (Gone, Transport):
+            pass
+    say(f"{a.remote} -> {local}")
+
+
+def cmd_sh(a):
+    if not a.cmd:
+        die("usage: mgpu sh SESSION [--timeout SECS] -- CMD [ARGS...]")
+    h = handle(a.session)
+    try:
+        rc, _ = B.exec(h, a.cmd, timeout=a.timeout, stream=True)
+    except Gone:
+        gone(a.session)
+    except Transport as e:
+        die(f"transport error; the command may or may not have run: {e}")
+    sys.exit(rc)
+
+
+def ownership_action(a, *, release=False):
+    if not re.fullmatch(r"[a-f0-9]{32}", a.token):
+        die("ownership token must be 32 lowercase hexadecimal characters")
+    lock = session_lock(a.session)  # noqa: F841
+    h = handle(a.session)
+    owner = f"{B.paths(h)['root']}/.mgpu-session-owner"
+    job = load_job(a.session)
+    if job is not None and not release:
+        kind, _, _ = job_state(a.session, h, job)
+        if kind in ("running", "queued"):
+            die(f"cannot establish ownership: job {job['id']} is {kind} on '{a.session}'")
+        if kind == "lost" and not job.get("killed"):
+            die("cannot establish ownership: " + lost_msg(a.session, job))
+    if release:
+        code = ("import os,sys\ntry:\n    owner=open(sys.argv[1]).read().strip()\n"
+                "except FileNotFoundError:\n    owner=None\n"
+                "if owner!=sys.argv[2]:\n    print('ownership release refused: token does not match');sys.exit(1)\n"
+                "os.unlink(sys.argv[1]);print('ownership released')")
+    else:
+        code = ("import os,sys\ntry:\n    fd=os.open(sys.argv[1],os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)\n"
+                "except FileExistsError:\n"
+                "    print('ownership refused: session is already claimed by another driver');sys.exit(1)\n"
+                "with os.fdopen(fd,'w') as f:\n    f.write(sys.argv[2]+'\\n')\n"
+                "print('ownership established')")
+    try:
+        rc, out = B.exec(h, ["python3", "-c", code, owner, a.token], timeout=60)
+    except Gone:
+        gone(a.session)
+    except Transport as e:
+        rc, out = 1, f"transport error: {e}"
+    print(out, end="")
+    if rc:
+        die(f"could not {'release' if release else 'establish'} ownership of '{a.session}' "
+            f"(exit {rc}); leave the session running and inspect it", 1)
+
+
+def cmd_down(a):
+    lock = session_lock(a.session)  # noqa: F841
+    h = retrying(lambda: B.find(a.session), "looking up the session")
+    if h is None:
+        say(f"session '{a.session}' is not running (already down, timed out or preempted)")
+        state_file(a.session).unlink(missing_ok=True)
+        print_spend()
+        return
+    tags = {}
+    try:
+        tags = B.tags(h)
+    except (Gone, Transport):
+        pass
+    try:
+        retrying(lambda: B.terminate(h), "terminating")
+    except Gone:
+        pass
+    if retrying(lambda: B.find(a.session), "confirming termination") is not None:
+        die(f"'{a.session}' still shows as running after terminate; it may still bill. "
+            f"Retry `mgpu down {a.session}` or stop it in the Modal dashboard")
+    state_file(a.session).unlink(missing_ok=True)
+    cost = est_cost(tags)
+    say(f"'{a.session}' terminated; billing stopped" +
+        (f" (≈ ${cost:.2f} at list rates, a floor)" if cost is not None else ""))
+    print_spend()
+
+
+def cmd_ls(a):
+    now = time.time()
+    for session, sid, tags in retrying(B.list, "listing sessions"):
+        cost = est_cost(tags, now)
+        mins = (now - float(tags["started"])) / 60 if tags.get("started") else 0
+        print(f"[{session}] {sid} | Hardware: {tags.get('hardware', tags.get('gpu', '?'))} | "
+              f"up {mins:.0f} min" + (f" | ≈ ${cost:.2f}" if cost is not None else ""))
+    print_spend()
+
+
+def cmd_info(a):
+    if not a.json:
+        die("usage: mgpu info SESSION --json")
+    h = retrying(lambda: B.find(a.session), "looking up the session")
+    tags = {}
+    if h is not None:
+        try:
+            tags = B.tags(h)
+        except Gone:
+            h = None
+        except Transport:
+            pass
+    root = (B.paths(h) if h is not None else {"root": ModalBackend.ROOT})["root"]
+    out = {"provider": "modal", "session": a.session, "gpu": tags.get("gpu"),
+           "hardware": tags.get("hardware"), "remote_root": root,
+           "durable_root": "/vol" if tags.get("volume") else None,
+           "state": "running" if h is not None else "gone",
+           "cost": {"amount": est_cost(tags), "unit": "USD", "scope": "session"}}
+    print(json.dumps(out))
+    if h is None:
+        sys.exit(EX_LOST)
+
+
+def main():
+    global B
+    p = argparse.ArgumentParser(prog="mgpu", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="c", required=True)
+    s = sub.add_parser("up"); s.add_argument("session"); s.add_argument("gpu")
+    s.add_argument("--retry-for", type=duration, default=0,
+                   help="wait this long for capacity (default: MGPU_UP_WAIT, 10m)")
+    s.add_argument("--retry-every", type=duration, default=120,
+                   help="accepted for cgpu compatibility; Modal queues the request itself")
+    s.add_argument("--max-life", type=duration,
+                   default=duration(os.environ.get("MGPU_MAX_LIFE", "12h")),
+                   help="terminate the sandbox after this long, whatever it is doing (max 24h)")
+    s.add_argument("--cpu", type=float, help="reserved cores (billed at 3x CPU rate)")
+    s.add_argument("--memory", type=float, help="reserved GiB (billed at 3x memory rate)")
+    s.add_argument("--image", help="registry image instead of the default torch image")
+    s.add_argument("--volume", default="mgpu-data", help="Modal Volume mounted at /vol")
+    s.add_argument("--no-volume", dest="volume", action="store_const", const=None)
+    s.add_argument("--high-mem", action="store_true", help="accepted for cgpu compatibility; ignored")
+    s.set_defaults(f=cmd_up)
+    s = sub.add_parser("push"); s.add_argument("session"); s.add_argument("local")
+    s.add_argument("remote", nargs="?"); s.set_defaults(f=cmd_push)
+    s = sub.add_parser("secrets"); s.add_argument("session")
+    s.add_argument("which", nargs="*"); s.set_defaults(f=cmd_secrets)
+    s = sub.add_parser("setup"); s.add_argument("session")
+    s.add_argument("--timeout", type=int, default=3600); s.set_defaults(f=cmd_setup)
+    s = sub.add_parser("start"); s.add_argument("session")
+    s.add_argument("--cwd"); s.set_defaults(f=cmd_start)
+    s = sub.add_parser("logs"); s.add_argument("session")
+    s.add_argument("-n", type=int, default=40)
+    s.add_argument("--full", action="store_true"); s.set_defaults(f=cmd_logs)
+    s = sub.add_parser("wait"); s.add_argument("session")
+    s.add_argument("--poll", type=int, default=30)
+    s.add_argument("--timeout", type=int, default=0); s.set_defaults(f=cmd_wait)
+    s = sub.add_parser("kill"); s.add_argument("session"); s.set_defaults(f=cmd_kill)
+    s = sub.add_parser("pull"); s.add_argument("session"); s.add_argument("remote")
+    s.add_argument("local"); s.set_defaults(f=cmd_pull)
+    s = sub.add_parser("sh"); s.add_argument("session")
+    s.add_argument("--timeout", type=int, default=600); s.set_defaults(f=cmd_sh)
+    for name in ("claim", "release"):
+        s = sub.add_parser(name); s.add_argument("session"); s.add_argument("token")
+        s.add_argument("--timeout", type=int, default=15)
+        s.set_defaults(f=partial(ownership_action, release=name == "release"))
+    s = sub.add_parser("down"); s.add_argument("session"); s.set_defaults(f=cmd_down)
+    s = sub.add_parser("ls"); s.set_defaults(f=cmd_ls)
+    s = sub.add_parser("info"); s.add_argument("session")
+    s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_info)
+    argv = sys.argv[1:]
+    cmd = []
+    if "--" in argv:
+        i = argv.index("--")
+        argv, cmd = argv[:i], argv[i + 1:]
+    a = p.parse_args(argv)
+    a.cmd = cmd
+    if a.c == "up" and not 0 < a.max_life <= 24 * 3600:
+        die("--max-life must be between 1s and 24h (Modal's Sandbox limit)")
+    B = load_backend()
+    a.f(a)
+
+
+if __name__ == "__main__":
+    main()

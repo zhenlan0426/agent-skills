@@ -2,8 +2,9 @@
 """envsetup: fingerprint a GPU machine and install a project's dependencies
 without replacing the CUDA stack it came with.
 
-Runs on the target itself (local 4090, a Kaggle kernel, a Colab VM), with the
-standard library only. `kgpu prepare --setup` and `cgpu setup` ship it there.
+Runs on the target itself (local 4090, a Kaggle kernel, a Colab VM, a Modal
+Sandbox), with the standard library only. `kgpu prepare --setup`, `cgpu setup`
+and `mgpu setup` ship it there.
 
   envsetup probe [--json FILE]
       Platform, Python, installer, GPU, torch/CUDA, internet, key packages.
@@ -74,6 +75,8 @@ def platform_name():
         return 'kaggle'
     if os.environ.get('COLAB_RELEASE_TAG') or os.environ.get('COLAB_GPU') is not None:
         return 'colab'
+    if os.environ.get('MODAL_TASK_ID'):  # a Modal container (mgpu): disposable, root
+        return 'modal'
     return 'local'
 
 
@@ -126,7 +129,8 @@ def driver_cuda():
     """Highest CUDA the driver supports, from the nvidia-smi banner."""
     if not shutil.which('nvidia-smi'):
         return None
-    m = re.search(r'CUDA Version:\s*([\d.]+)', run(['nvidia-smi']).stdout)
+    # 'CUDA Version: 13.0'; newer drivers (Modal, 620.x) print 'CUDA UMD Version: 13.5'
+    m = re.search(r'CUDA (?:UMD )?Version:\s*([\d.]+)', run(['nvidia-smi']).stdout)
     return m and m[1]
 
 

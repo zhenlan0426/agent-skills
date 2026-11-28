@@ -34,6 +34,9 @@ Usage:
   cgpu release SESSION TOKEN              release that driver's claim after its job ends
   cgpu down SESSION                       stop the VM and print the compute-unit balance
   cgpu ls                                 sessions + compute-unit usage
+  cgpu info SESSION --json                provider, gpu, remote_root, state, balance
+
+The command contract shared with mgpu (Modal) is references/helper-contract.md.
 
 Env: CGPU_AUTH (default oauth2) is passed as `colab --auth=...`;
      CGPU_START_WAIT (default 180) is how long `start` waits for the job to leave
@@ -913,6 +916,27 @@ def cmd_ls(a):
     colab("usage")
 
 
+def cmd_info(a):
+    """One JSON line for drivers (references/helper-contract.md); exit 3 if gone."""
+    if not a.json:
+        die("usage: cgpu info SESSION --json")
+    listing = colab("sessions", capture=True).stdout
+    line = next((l for l in listing.splitlines() if l.startswith(f"[{a.session}] ")), None)
+    hw = re.search(r"Hardware:\s*([^|]+)", line or "")
+    hardware = hw[1].strip() if hw else None
+    balance = re.search(r"Current balance:\s*([\d,.]+)\s+compute units",
+                        colab("usage", capture=True, check=False).stdout)
+    print(json.dumps({
+        "provider": "colab", "session": a.session,
+        "gpu": hardware.split()[-1] if hardware else None, "hardware": hardware,
+        "remote_root": "/content", "durable_root": None,
+        "state": "running" if line else "gone",
+        "cost": {"amount": float(balance[1].replace(",", "")) if balance else None,
+                 "unit": "compute units", "scope": "account-balance"}}))
+    if line is None:
+        sys.exit(3)
+
+
 def main():
     p = argparse.ArgumentParser(prog="cgpu", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -952,6 +976,8 @@ def main():
         s.set_defaults(f=partial(ownership_action, release=name == "release"))
     s = sub.add_parser("down"); s.add_argument("session"); s.set_defaults(f=cmd_down)
     s = sub.add_parser("ls"); s.set_defaults(f=cmd_ls)
+    s = sub.add_parser("info"); s.add_argument("session")
+    s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_info)
     argv = sys.argv[1:]
     cmd = []
     if "--" in argv:  # everything after `--` is the remote command, verbatim
