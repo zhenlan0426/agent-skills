@@ -236,5 +236,105 @@ class MgpuBudgetTest(MgpuBase):
         self.assertIn("no budget configured", r.stderr)
 
 
+class StatsTest(MgpuBase):
+    """`mgpu stats` reads a fake cgroup (MGPU_CGROUP) and a fake nvidia-smi."""
+
+    def setUp(self):
+        super().setUp()
+        cg, bin_ = self.tmp / "cgroup", self.tmp / "bin"
+        cg.mkdir()
+        bin_.mkdir()
+        gib = 1024 ** 3
+        (cg / "cpu.stat").write_text("usage_usec 1000000\nnr_periods 10\nnr_throttled 0\n")
+        (cg / "cpu.max").write_text("max 100000\n")
+        (cg / "memory.current").write_text(f"{12 * gib}\n")
+        (cg / "memory.peak").write_text(f"{40 * gib}\n")
+        (cg / "memory.max").write_text("max\n")
+        (cg / "memory.stat").write_text(f"anon {10 * gib}\nfile {2 * gib}\n")
+        (cg / "cpu.pressure").write_text("some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+        smi = bin_ / "nvidia-smi"
+        smi.write_text("#!/bin/sh\necho \"${FAKE_GPU_UTIL:-95}, 30000, 97887\"\n")
+        smi.chmod(0o755)
+        self.env.update(MGPU_CGROUP=str(cg), PATH=f"{bin_}:{os.environ['PATH']}")
+
+    def test_up_without_a_reservation_warns_and_tags_record_requests(self):
+        r = self.mgpu("up", "s", "G4")
+        self.assertIn("no --cpu/--memory", r.stderr)
+        self.mgpu("up", "t", "G4", "--cpu", "6", "--memory", "48")
+        tags = next(m["tags"] for m in self.metas() if m["session"] == "t")
+        self.assertEqual((tags["cpu"], tags["memory"]), ("6", "48"))
+        self.assertNotIn("no --cpu/--memory", self.mgpu("up", "u", "cpu").stderr)
+
+    def test_stats_reports_use_and_recommends_a_reservation(self):
+        self.mgpu("up", "s", "G4", "--cpu", "4", "--memory", "16")
+        d = json.loads(self.mgpu("stats", "s", "--sample", "1", "--json").stdout)
+        self.assertEqual(d["requested"], {"cpu": 4.0, "memory": 16.0})
+        self.assertEqual(d["gpu_util_avg"], 95)
+        # steady working set is anon (10 GiB), not the 40 GiB lifetime peak
+        self.assertEqual(d["recommended"], {"cpu": 1, "memory": 14})
+        self.assertTrue(any("GPU busy" in l for l in d["advice"]))
+        self.assertTrue(any("lifetime peak 40 GiB" in l for l in d["advice"]))
+        out = self.mgpu("stats", "s", "--sample", "1").stdout
+        self.assertIn("reserved: 4 cores, 16 GiB", out)
+        self.assertIn("--cpu 1 --memory 14", out)
+
+    def test_stats_on_a_gone_session_exits_3(self):
+        self.mgpu("up", "s", "T4")
+        sys.path.insert(0, str(HERE))
+        import fake_modal
+        fake_modal.lose(self.fake, "s")
+        self.assertEqual(self.mgpu("stats", "s", "--sample", "1", ok=False).returncode, 3)
+
+
+def load_mgpu():
+    from importlib.machinery import SourceFileLoader
+    import importlib.util
+    spec = importlib.util.spec_from_loader("mgpu_mod", SourceFileLoader("mgpu_mod", str(MGPU)))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class SizeAdviceTest(unittest.TestCase):
+    """The verdict and reservation `stats` derives from one sample."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_mgpu()
+
+    def advise(self, req_cpu=None, **d):
+        base = {"cores_avg": 3.0, "cores_p90": 3.5, "anon_max": 20 * 1024 ** 3,
+                "mem_peak": 22 * 1024 ** 3, "gpu_util_avg": 60}
+        return self.m.size_advice({**base, **d}, req_cpu, None, 3.03)
+
+    def test_throttled_job_is_cpu_bound_and_gets_more_cores(self):
+        rec, lines = self.advise(req_cpu=4, throttled_frac=0.3)
+        self.assertIn("CPU-bound", lines[0])
+        self.assertGreaterEqual(rec["cpu"], 8)
+
+    def test_cpu_pressure_alone_also_means_cpu_bound(self):
+        rec, lines = self.advise(cpu_psi={"avg60": 25.0})
+        self.assertIn("CPU-bound", lines[0])
+
+    def test_bursting_above_the_reservation_is_flagged(self):
+        rec, lines = self.advise()
+        self.assertIn("best-effort", lines[0])
+        self.assertEqual(rec["cpu"], 4)
+
+    def test_low_gpu_with_enough_host_points_at_the_pipeline(self):
+        rec, lines = self.advise(req_cpu=8)
+        self.assertIn("input pipeline", lines[0])
+        self.assertEqual(rec, {"cpu": 4, "memory": 25})
+
+    def test_memory_pressure_raises_memory(self):
+        rec, lines = self.advise(req_cpu=8, mem_psi={"avg60": 30.0})
+        self.assertTrue(any("memory pressure" in l for l in lines))
+        self.assertEqual(rec["memory"], 34)
+
+    def test_reservation_cost_is_reported_against_the_gpu_price(self):
+        _, lines = self.advise(gpu_util_avg=95)
+        self.assertIn("--cpu 4 --memory 25 ($0.39/h, 13% of the GPU price)", lines[-1])
+
+
 if __name__ == "__main__":
     unittest.main()
