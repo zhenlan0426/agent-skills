@@ -46,11 +46,8 @@ as an alias for the same card. This file covers only what differs.
   held ~4GiB of host RAM was charged $0.00182 for memory. That is 4GiB at
   $0.008, not 1.3GiB at the 3× Sandbox rate. A CPU-only Sandbox (`up NAME
   cpu`) pays the 3× rates ($0.1419 and $0.024), which matters only for long
-  CPU rehearsals. Modal bills max(request, use). With no `--cpu` or
-  `--memory`, the request is the minimum (0.125 cores, 128MiB), so you pay
-  for what the job uses: 60GiB of host RAM and 4 busy cores add about
-  $0.67/hr to the RTX PRO 6000's $3.03. **Not yet measured:** what a real
-  27B training run uses.
+  CPU rehearsals. How much to reserve is in
+  [Sizing CPU and memory](#sizing-cpu-and-memory).
 - **Budget (enforced by `mgpu up`):** the month may spend the $30 credit plus
   the user's Modal spend limit, $12.50 (set in the dashboard). Modal stops
   every job at that limit, so a job that crosses it is cut mid-run and its
@@ -80,15 +77,92 @@ as an alias for the same card. This file covers only what differs.
   nothing was billed. `--retry-every` is accepted and ignored. T4 and CPU
   started within 2 s. **Not yet measured:** RTX PRO 6000 queue times.
 
+## Sizing CPU and memory
+
+Modal doesn't make you set CPU, RAM or disk. Facts from
+modal.com/docs/guide/resources (read 2026-11-28):
+
+- With no `--cpu`/`--memory`, a container **reserves** 0.125 cores and
+  128MiB. It can use more "if the worker has available CPU or memory". That
+  extra is best-effort: other tenants on the same GPU host compete for it.
+- CPU is capped at request + 16 physical cores (1 core = 2 vCPUs) by
+  throttling. Memory gets a hard limit (OOM kill) only when one is set, and
+  `mgpu` never sets one. RAM above the request still depends on the worker
+  having it free; Modal doesn't document what happens when it doesn't.
+- **Billing is max(request, use).** Reserving what the
+  job would use anyway costs nothing extra. Only a reservation above use
+  costs money.
+- **Disk needs nothing.** Each container gets a 512GiB write quota at no
+  charge. `Sandbox.create` (modal 1.6.4) has no `ephemeral_disk`, so the
+  quota can't be raised. Past 512GiB, writes fail with `OSError`. Put bulk
+  data on `/vol` instead.
+
+So the cost is lopsided. On `G4` ($3.03/h), a core costs 1.6% of the GPU
+price and a GiB costs 0.26%. A GPU that waits 10% of the time on a starved
+host wastes $0.30/h, more than 6 spare cores cost. Reserve generously for
+CPU and to the measured working set for memory:
+
+1. **First run of a job: estimate, then reserve.** Pass `--cpu` and
+   `--memory` on every real GPU `up`. `up` warns when both are missing.
+   Starting points (not yet measured on Modal):
+
+   | Workload | `--cpu` | `--memory` (GiB) |
+   |---|---|---|
+   | LLM LoRA / fine-tune on pre-tokenized data | 4 | 8 + 2 × DataLoader workers + in-RAM dataset |
+   | Tokenizing or packing on the fly | 6–8 | same |
+   | Image/audio/video decoding and augmentation | 2 + workers (8–16) | 8 + 2 × workers |
+   | vLLM / batched inference | 4–8 | 16 |
+   | DeepSpeed/FSDP CPU offload of optimizer states | 8+ | + 12 bytes × trainable params |
+
+   Model loading can briefly hold the whole model in RAM: `from_pretrained`
+   without `device_map`, `.bin` checkpoints, or merging LoRA on CPU. Load
+   safetensors straight to the GPU (`device_map="cuda"`) instead of
+   reserving that peak for the whole run.
+
+2. **Measure once the job is past loading:** `mgpu stats SESSION`, after
+   the first logged steps. It samples for 30s (`--sample`) and prints the
+   reservation, cores used (avg and p90), throttling and CPU/memory pressure
+   (PSI), the anonymous working set, the lifetime peak, GPU utilization,
+   VRAM, and disk on `/workspace`, `/` and `/vol`. Then a verdict:
+   - **GPU busy (≥85%):** the host is keeping up. Keep the suggested
+     reservation, which is what the job uses, for the next run.
+   - **CPU-bound** (throttled ≥5% of periods, or CPU pressure ≥10%): reserve
+     more cores.
+   - **Using more cores than reserved:** that burst can vanish when a
+     neighbor arrives, so reserve it.
+   - **GPU idle but the host is fine:** the cause is the pipeline
+     (`num_workers`, `pin_memory`, batch size, I/O). More reservation won't
+     help.
+
+   It ends with `reserve for the next run: --cpu N --memory M ($X/h, Y% of
+   the GPU price)`. `--json` gives the same data for a driver.
+
+3. **Act on it.** A running sandbox can't be resized. If the verdict is
+   CPU-bound and over an hour of the run remains, `kill`, `down`, `up` with
+   the suggested values, and resume from the last `/vol` checkpoint. A
+   re-`up` with cached weights costs a few minutes. Otherwise, record the
+   numbers with the job (for example, in the driver script) for the next run.
+
+The budget check assumes at least 4 cores and 64GiB of use per GPU session
+(1 core and 4GiB for `cpu`), or the reservation if that is larger. A job
+that bursts well past 64GiB unreserved isn't covered by the check. That is
+another reason to reserve what `stats` measured.
+
+**Not yet verified on real Modal:** which counters `stats` can read there.
+Modal's default runtime is gVisor, and `stats` prints its source (`cgroup2`,
+`cgroup1` or `proc`) plus the procfs view. Also unknown: whether Modal bills
+reclaimable page cache as memory use.
+
 ## Workflow
 
 ```bash
-mgpu up job1 G4 --max-life 9h --retry-for 1h  # = RTX-PRO-6000; size --max-life to the job (budget)
+mgpu up job1 G4 --max-life 9h --retry-for 1h --cpu 4 --memory 32  # size all three to the job
 mgpu push job1 ./myproj                        # -> /workspace/myproj
 mgpu secrets job1 kaggle hf                    # only if the job needs them
 mgpu setup job1 -- -r /workspace/myproj/requirements.txt
 mgpu start job1 --cwd /workspace/myproj -- python train.py --ckpt-dir /vol/runs/r1
 mgpu logs job1 -n 50
+mgpu stats job1                                # once past loading: is the GPU starved?
 mgpu wait job1 --timeout 600                   # loop on this; 124 = still running
 mgpu pull job1 /workspace/myproj/results.tar ./
 mgpu down job1                                 # always
@@ -104,7 +178,8 @@ mgpu down job1                                 # always
   (verified 2026-11-28). The local machine can sleep; `logs` and `wait`
   reattach from anywhere with the same Modal login.
 - **More than the contract minimum:** `sh`, `setup`, `secrets`, `claim`, file
-  and directory `pull`, and `push` all work while a job runs. There is no
+  and directory `pull`, and `push` all work while a job runs. `stats` exists
+  only on Modal. There is no
   kernel queue to block them.
 - **Image:** Debian 12, Python 3.12.6, torch 2.15.0+cu132, uv, pip, git,
   procps, curl (47 dists); driver 620.70.06, CUDA 13.5. `MGPU_TORCH` and
@@ -114,8 +189,9 @@ mgpu down job1                                 # always
   build is billed as CPU time, fractions of a cent. `setup` runs `envsetup`
   like everywhere else; it identifies the platform as `modal` and installs
   into the container's Python, which is disposable.
-- **Disk:** 512GB local overlay at `/` (549GB free reported), written at
-  4.8GB/s. The 27B base (52GB) plus checkpoints fits.
+- **Disk:** 512GiB per-container quota on the local overlay at `/` (549GB
+  free reported), written at 4.8GB/s, not billed, and not adjustable for
+  Sandboxes. The 27B base (52GB) plus checkpoints fits.
 
 ## The Volume at /vol: checkpoints that outlive the sandbox
 

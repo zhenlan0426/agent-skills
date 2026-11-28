@@ -32,7 +32,7 @@ driver written for one runs on the other by calling the other script.
 | **Local 4090** | 24GB on one card; bf16, FlashAttention 2 | free | 1× |
 | **Kaggle T4 ×2** | 2 × 16GB separate cards; fp16 only (no bf16), no FlashAttention 2 | free; weekly quota that resets and expires unused; queue waits; runs capped at about 12h | several times slower |
 | **Colab G4** | 96GB on one card (RTX PRO 6000 Blackwell; bf16/fp8) | 8.90–10.05 CU/hr (≈ $0.9–1.0/hr at $9.99 per 100 CU) from a balance that expires at month end; observed charges suggest a ~15 min minimum per `up` (inferred); downloading results is billed VM time too | faster |
-| **Modal** | RTX PRO 6000 96GB (`G4`), also A100/H100 80GB, H200 141GB, B200/B300; one card per session | per second, no minimum: $3.03/hr for RTX PRO 6000 plus CPU/RAM used ($0.047/core-hr, $0.008/GiB-hr); $30/month credit + $12.50 card limit, budgeted at $3.73/hr worst case, so ≤ ~11 h of RTX PRO 6000 a month | same card as G4 |
+| **Modal** | RTX PRO 6000 96GB (`G4`), also A100/H100 80GB, H200 141GB, B200/B300; one card per session | per second, no minimum: $3.03/hr for RTX PRO 6000 plus CPU/RAM, billed as max(reserved, used) ($0.047/core-hr, $0.008/GiB-hr; reserve with `--cpu`/`--memory`); $30/month credit + $12.50 card limit, budgeted at $3.73/hr worst case, so ≤ ~11 h of RTX PRO 6000 a month | same card as G4 |
 
 Colab's A100 high-mem (6.77 CU/hr, VRAM unverified, hung once in testing), L4,
 and T4 are worse value than G4, the 4090, and Kaggle respectively. Use them
@@ -102,7 +102,10 @@ the user in a few lines, then proceed without waiting:
   needs bf16, or would take more than about 12h on T4s.
 - **Cost:** the GPU, expected hours × rate = CU (Colab) or USD (Modal), and
   that figure against the balance `cgpu ls` reports or this cycle's spend
-  that `mgpu ls` prints. For Modal, also say why not Colab (rule 5).
+  that `mgpu ls` prints. For Modal, also say why not Colab (rule 5) and the
+  `--cpu`/`--memory` you will reserve. Too little starves the GPU; too much
+  is paid for idle
+  ([references/modal.md](references/modal.md#sizing-cpu-and-memory)).
 
 A job being faster on G4 is not a justification by itself. The exception is
 when the month is nearly over and the balance would otherwise expire unused;
