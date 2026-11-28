@@ -3,8 +3,10 @@ name: gpu-offload
 description: >-
   Decide where a GPU job runs and offload it off this machine: the local RTX
   4090 (24GB), private Kaggle kernels (T4 ×2, free weekly quota, `kgpu`
-  helper), or a Google Colab Pro VM (G4 RTX PRO 6000 96GB, paid compute units,
-  `cgpu` helper). Use when the user asks to run something on Kaggle, Colab, or
+  helper), a Google Colab Pro VM (G4 RTX PRO 6000 96GB, paid compute units,
+  `cgpu` helper), or a Modal Sandbox (RTX PRO 6000 96GB and up to B300,
+  per-second USD with $30/month free credit, `mgpu` helper, same commands as
+  `cgpu`). Use when the user asks to run something on Kaggle, Colab, Modal, or
   a remote/cloud GPU; when a model or training run clearly won't fit in 24GB
   VRAM even with standard memory techniques; or when the local GPU is occupied
   and a job should run elsewhere. Not for ordinary GPU work that fits locally,
@@ -12,12 +14,16 @@ description: >-
   skills cover those).
 ---
 
-# GPU offload: local 4090, Kaggle, or Colab
+# GPU offload: local 4090, Kaggle, Colab, or Modal
 
 This skill does two things: choosing the target, and then running the job
 there. For the second part, read the target's reference file:
-[references/kaggle.md](references/kaggle.md) (`kgpu`, batch submission) or
-[references/colab.md](references/colab.md) (`cgpu`, an interactive VM).
+[references/kaggle.md](references/kaggle.md) (`kgpu`, batch submission),
+[references/colab.md](references/colab.md) (`cgpu`, an interactive VM), or
+[references/modal.md](references/modal.md) (`mgpu`, a GPU container).
+`cgpu` and `mgpu` share one command contract,
+[references/helper-contract.md](references/helper-contract.md): a script or
+driver written for one runs on the other by calling the other script.
 
 ## Targets
 
@@ -25,7 +31,8 @@ there. For the second part, read the target's reference file:
 |---|---|---|---|
 | **Local 4090** | 24GB on one card; bf16, FlashAttention 2 | free | 1× |
 | **Kaggle T4 ×2** | 2 × 16GB separate cards; fp16 only (no bf16), no FlashAttention 2 | free; weekly quota that resets and expires unused; queue waits; runs capped at about 12h | several times slower |
-| **Colab G4** | 96GB on one card (RTX PRO 6000 Blackwell; bf16/fp8) | 8.90–10.05 CU/hr from a balance that expires at month end; observed charges suggest a ~15 min minimum per `up` (inferred); downloading results is billed VM time too | faster |
+| **Colab G4** | 96GB on one card (RTX PRO 6000 Blackwell; bf16/fp8) | 8.90–10.05 CU/hr (≈ $0.9–1.0/hr at $9.99 per 100 CU) from a balance that expires at month end; observed charges suggest a ~15 min minimum per `up` (inferred); downloading results is billed VM time too | faster |
+| **Modal** | RTX PRO 6000 96GB (`G4`), also A100/H100 80GB, H200 141GB, B200/B300; one card per session | per second, no minimum: $3.03/hr for RTX PRO 6000 plus CPU/RAM used at Sandbox rates (≈ $0.024/GiB-hr); $30/month free credit (≈ 9 h of RTX PRO 6000), then the card | same card as G4 |
 
 Colab's A100 high-mem (6.77 CU/hr, VRAM unverified, hung once in testing), L4,
 and T4 are worse value than G4, the 4090, and Kaggle respectively. Use them
@@ -53,7 +60,19 @@ and fp16 can overflow on models built for bf16).
    check fails, wait for the 4090 or ask the user. The free weekly quota resets,
    so unused hours are lost.
 4. **Doesn't fit in 24GB:** use **Kaggle** only when it passes those same three
-   checks; otherwise use **Colab G4**.
+   checks. Otherwise use a 96GB card: **Colab G4** or **Modal RTX PRO 6000**.
+5. **Colab G4 or Modal:** Colab is about 3× cheaper per hour while it has
+   capacity and balance. Use **Modal** instead when:
+   - this month's Modal free credit is unused and covers the job (both
+     balances expire, and Modal's is free);
+   - G4 is refusing capacity (`cgpu up` exit 75, or 503s in the last hours),
+     and waiting costs more than the price difference;
+   - the run is long and unattended: Modal needs no attached client, `/vol`
+     checkpoints survive the machine, and nothing hangs like `colab exec`;
+   - or the Colab balance can't cover the job.
+   Beyond the free credit, Modal charges the user's card: if the estimate
+   goes past what's left of the credit, or you can't bound the runtime, ask
+   instead of proceeding.
 
 Kaggle's unmodified default kernel image mirrors the scoring environment for
 code competitions. The T4 helper pins a Kaggle image snapshot so its packages
@@ -68,17 +87,18 @@ optimizer arithmetic, or a shorter context), that
 trade-off belongs to the user. Present both options with their costs, for
 example "QLoRA locally, or bf16 LoRA on G4 for about 3h ≈ 27 CU".
 
-## Colab needs a written justification, not permission
+## Paid targets need a written justification, not permission
 
-Before `cgpu up`, when the user didn't ask for Colab, tell the user in a few
-lines, then proceed without waiting:
+Before `cgpu up` or `mgpu up`, when the user didn't ask for that target, tell
+the user in a few lines, then proceed without waiting:
 
 - **Why not local:** the memory estimate or measurement (below) and why no
   step-2 technique closes the gap.
 - **Why not Kaggle:** for example, it needs more than 16GB on a single device,
   needs bf16, or would take more than about 12h on T4s.
-- **Cost:** the GPU, expected hours × rate = CU, and that figure against the
-  balance `cgpu ls` reports.
+- **Cost:** the GPU, expected hours × rate = CU (Colab) or USD (Modal), and
+  that figure against the balance `cgpu ls` reports or this cycle's spend
+  that `mgpu ls` prints. For Modal, also say why not Colab (rule 5).
 
 A job being faster on G4 is not a justification by itself. The exception is
 when the month is nearly over and the balance would otherwise expire unused;
@@ -108,7 +128,8 @@ Each target already has a CUDA build of torch (and more), and a plain
 `pip install -r requirements.txt` can silently replace it. Install project
 dependencies with `scripts/envsetup`, which pins that stack and reports what
 changed: `kgpu prepare --setup '-r requirements.txt'`, `cgpu setup SESSION --
--r /content/proj/requirements.txt`, or locally `envsetup install --venv .venv
+-r /content/proj/requirements.txt`, `mgpu setup SESSION --
+-r /workspace/proj/requirements.txt`, or locally `envsetup install --venv .venv
 -r requirements.txt`. [references/environments.md](references/environments.md)
 has what each target ships, the traps measured on each, flash-attn, and
 offline wheels for Kaggle.
@@ -118,15 +139,22 @@ offline wheels for Kaggle.
 - Don't put secrets in source, argv, logs, or outputs. Each reference file says
   how to provide them on its platform.
 - Files on a remote VM are not durable. For long, valuable runs, get
-  checkpoints off the VM while the job runs.
-- Bringing results home costs VM time (Colab: ≈ 6 MB/s). Plan small outputs
+  checkpoints off the VM while the job runs. On Modal, write them to `/vol`
+  and `sync /vol`; they survive the sandbox
+  ([references/modal.md](references/modal.md#the-volume-at-vol-checkpoints-that-outlive-the-sandbox)).
+- Bringing results home costs VM time on Colab (≈ 6 MB/s). Plan small outputs
   (adapters, not merged weights). Send big artifacts straight to their final
   home, such as a Kaggle dataset at ≈ 80 MB/s
   ([references/colab.md](references/colab.md#getting-large-results-off-the-vm)).
+  On Modal, results on `/vol` can be downloaded after `down`, at no GPU cost.
 - Don't resubmit unchanged after a failure you haven't diagnosed. On Colab,
   every re-allocation costs compute units again.
-- Report where the job ran and, for Colab, the CU it actually used (the
-  balance is per account, so say if other sessions were live).
-- For a multi-hour or repeated Colab job, script the whole session in one
-  local driver and rehearse it on a CPU VM first
-  ([references/colab.md](references/colab.md#scripting-an-unattended-run)).
+- Report where the job ran and what it cost: Colab CU used (the balance is
+  per account, so say if other sessions were live), or Modal's estimate from
+  `mgpu down`.
+- Every `up` ends in `down`. Check with `cgpu ls` / `mgpu ls` that nothing is
+  left running before you finish, even after an error.
+- For a multi-hour or repeated Colab or Modal job, script the whole session in
+  one local driver and rehearse it on a CPU machine first (`up NAME cpu`)
+  ([references/colab.md](references/colab.md#scripting-an-unattended-run),
+  [references/helper-contract.md](references/helper-contract.md#driver-pattern-both-providers)).

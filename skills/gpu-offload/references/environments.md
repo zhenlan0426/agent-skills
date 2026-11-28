@@ -1,8 +1,8 @@
 # Setting up a project's dependencies on each target
 
 The same `requirements.txt` needs different handling on the local 4090, a
-Kaggle kernel, and a Colab VM, because each already ships a CUDA build of torch
-(and more) that a careless install replaces. The helper for all three is
+Kaggle kernel, a Colab VM, and a Modal Sandbox, because each already ships a
+CUDA build of torch (and more) that a careless install replaces. The helper for all three is
 `~/agent-skills/skills/gpu-offload/scripts/envsetup` (stdlib only, runs on the
 target itself):
 
@@ -78,6 +78,18 @@ A typical LoRA set (`transformers>=4.55 peft accelerate bitsandbytes datasets
 trl`) installed in 4 s with uv: only bitsandbytes and trl were missing.
 
 `cgpu setup` needs an idle kernel: run it before `cgpu start`, after `push`.
+
+### Modal
+
+`mgpu`'s default image (2026-11-28): Debian 12, Python 3.12.6, torch
+2.15.0+cu132, uv and pip, 47 dists. Nothing else ML-related is preinstalled,
+so the first `mgpu setup` installs the whole project stack (with torch
+pinned, as everywhere). The driver is 620.70.06; its `nvidia-smi` prints
+`CUDA UMD Version: 13.5`, which `probe` reads as the driver CUDA. `envsetup`
+reports the platform as `modal` and installs into the container's Python
+(the container is disposable). Change the image's torch with `MGPU_TORCH`,
+not with `--allow torch`, so the change is cached in the image instead of
+reinstalled every session.
 
 ### Kaggle
 

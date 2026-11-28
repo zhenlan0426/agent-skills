@@ -6,7 +6,9 @@ minute a VM is allocated burns compute units, so finish with `cgpu down`.
 
 The helper is `~/agent-skills/skills/gpu-offload/scripts/cgpu` (call it `cgpu`
 below). It wraps `colab --auth=oauth2 ...`. `cgpu --help` lists commands, and
-`colab help <cmd>` covers the raw CLI.
+`colab help <cmd>` covers the raw CLI. Its commands, exit codes and output
+lines are the shared [helper-contract.md](helper-contract.md), the same as
+Modal's `mgpu`; this file covers what is specific to Colab.
 
 ## Before starting
 
@@ -80,8 +82,8 @@ cgpu pull job1 /content/myproj/out ./out       # file or directory
 cgpu down job1                                 # always, once results are safe (below)
 ```
 
-- **Commands are argv, not shell strings.** Arguments after `--` reach the VM
-  exactly as quoted locally. For pipes, globs, `&&`, or `cd`, invoke a shell:
+- Commands after `--` are an argv, not a shell string
+  ([contract](helper-contract.md#commands)):
   `cgpu sh job1 -- bash -c 'nvidia-smi | head -5'`.
 
 - **The exec client stays attached.** `start` leaves the local `colab exec`
@@ -212,23 +214,19 @@ learned:
   blocked by the marker.
 - **After `start` is called, assume a job may be running** even if `start`
   returned an error, and leave the VM up rather than shutting it down.
-- **`cgpu wait`'s exit code alone doesn't prove the job ended.** It returns
-  the job's own code, 124 on `--timeout`, and 1 or 3 for transport errors or
-  a lost job, which a job can also return. Loop on `wait --timeout SECS`:
-  treat 124 as still running (pull the checkpoint, print the last log line),
-  end only when the output contains `FINISHED exit=`, treat "session '…' is
-  gone" as a lost VM, and retry anything else a few times. A driver that took
-  a transport error for the job's exit would retrieve and shut down under a
-  live training run.
+- **`cgpu wait`'s exit code alone doesn't prove the job ended**, and every
+  exit path ends in `down` or a line saying the VM is still billing. Both
+  are in the shared [driver pattern](helper-contract.md#driver-pattern-both-providers).
+  A driver that took a transport error for the job's exit would retrieve and
+  shut down under a live training run.
 - **One results file, verified before `down`.** The job writes a single
   uncompressed tar of the small results plus a sidecar with its size and
   SHA-256, rebuilt after every stage and on failure, each written under a
   temporary name and renamed. The driver pulls both, checks them, unpacks into
   a scratch directory, and only then copies into place and runs `down`.
-- **Every exit path ends in `down` or a last printed line saying the VM is
-  still billing and why** (failed retrieval, a kept VM, an uncertain start).
 - Record the balance before `up` and after `down`, with the session count
-  (the balance is per account).
+  (the balance is per account). `cgpu info SESSION --json` gives it as
+  `cost.amount` with scope `account-balance`.
 
 ## Behavior the helper works around (verified on colab-cli 0.7.4)
 
@@ -291,7 +289,7 @@ learned:
 
 ## Changing `cgpu`
 
-`python3 -m pytest ~/agent-skills/skills/gpu-offload/tests/test_cgpu.py -q` runs offline
+`python3 -m pytest ~/agent-skills/skills/gpu-offload/tests/test_cgpu.py tests/test_contract.py -q` runs offline
 against a fake `colab` (`tests/fake_colab.py`) that reproduces the failure paths
 above: a busy kernel, a reused name, directory and interrupted pulls, oversized
 logs, a kernel restart. It can't prove the real service still behaves that way,

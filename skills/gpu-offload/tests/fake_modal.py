@@ -26,9 +26,12 @@ ROOT = Path(os.environ.get("FAKE_MODAL", "/nonexistent"))
 
 def take(name):
     """True while the injected failure counter $FAKE_MODAL_<name> is positive."""
+    total = os.environ.get(f"FAKE_MODAL_{name}")
+    if not total:
+        return False
     left = ROOT / f"{name}-left"
     if not left.exists():
-        left.write_text(os.environ.get(f"FAKE_MODAL_{name}", "0"))
+        left.write_text(total)
     n = int(left.read_text())
     left.write_text(str(max(n - 1, 0)))
     return n > 0
