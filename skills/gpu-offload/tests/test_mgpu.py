@@ -20,7 +20,9 @@ HERE = Path(__file__).resolve().parent
 MGPU = HERE.parent / "scripts" / "mgpu"
 
 
-class MgpuTest(unittest.TestCase):
+class MgpuBase(unittest.TestCase):
+    """Harness only; the tests are in the subclasses."""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="fakemodal-test-"))
         self.fake = self.tmp / "fake"
@@ -55,6 +57,9 @@ class MgpuTest(unittest.TestCase):
     def root(self):
         return json.loads(self.mgpu("info", "s", "--json").stdout)["remote_root"]
 
+
+
+class MgpuTest(MgpuBase):
     # ------------------------------------------------------------- up
 
     def test_unknown_gpu_is_refused_before_anything_is_created(self):
@@ -168,6 +173,67 @@ class MgpuTest(unittest.TestCase):
         r = self.mgpu("setup", "s")
         self.assertIn("platform modal", r.stdout)
         self.assertTrue((Path(self.root()) / ".mgpu/env.json").exists())
+
+
+class MgpuBudgetTest(MgpuBase):
+    """Budget: credit 1.00 + limit 0.00, no reserve; metered 0.50 → 0.50 left.
+    Budget rates: RTX-PRO-6000 3.03 + 4 cores × 0.0473 + 64 GiB × 0.008 = 3.731/h;
+    T4 0.59 + 0.701 = 1.291/h, so 10 minutes of T4 costs 0.215."""
+
+    def setUp(self):
+        super().setUp()
+        cfg = self.tmp / "home/.config/mgpu/budget.json"
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text(json.dumps({"monthly_credit": 1.0, "monthly_limit": 0.0, "reserve": 0.0}))
+        self.env["FAKE_MODAL_METERED"] = "0.50"
+
+    def test_session_whose_worst_case_exceeds_the_budget_is_refused_before_creation(self):
+        r = self.mgpu("up", "s", "G4", "--max-life", "1h", ok=False)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("$0.50 left", r.stderr)
+        self.assertIn("worst case $3.73", r.stderr)
+        self.assertIn("--max-life 0.1h fits", r.stderr)
+        self.assertFalse((self.fake / "calls.log").exists())
+
+    def test_live_sessions_hold_their_worst_case(self):
+        self.assertIn("fits", self.mgpu("up", "a", "T4", "--max-life", "10m").stdout)
+        self.mgpu("up", "b", "T4", "--max-life", "10m")       # 0.50 - 0.215 left: fits
+        r = self.mgpu("up", "c", "T4", "--max-life", "10m", ok=False)  # 0.07 left
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("budget: $0.07 left", self.mgpu("ls").stdout)
+        # `a` ran for a second: once down it holds what it used, not its worst case
+        self.mgpu("down", "a")
+        self.mgpu("up", "c", "T4", "--max-life", "10m")
+
+    def test_recently_ended_sessions_count_until_metering_catches_up(self):
+        now = time.time()
+        ledger = self.tmp / "home/.cache/mgpu/ledger.jsonl"
+        ledger.parent.mkdir(parents=True)
+        runs = [  # sid, started, ended (None: never seen by `down`), brate
+            ("sb-recent", now - 1800, now - 60, 0.6),     # 0.29: may not be metered yet
+            ("sb-old", now - 5 * 3600, now - 4 * 3600, 9.0),  # metered by now: ignored
+            ("sb-lost", now - 600, None, 0.9)]            # no `down`: counted to its deadline
+        with open(ledger, "w") as f:
+            for sid, started, ended, brate in runs:
+                f.write(json.dumps({"sid": sid, "session": sid, "started": started,
+                                    "deadline": started + 1200, "brate": brate}) + "\n")
+                if ended:
+                    f.write(json.dumps({"sid": sid, "ended": ended}) + "\n")
+        # 0.29 + 0.9 * (10 min so far, deadline in 10 more) = 0.29 + 0.15 → 0.06 left
+        r = self.mgpu("up", "s", "T4", "--max-life", "10m", ok=False)
+        self.assertIn("recently ended $0.44", r.stderr)
+
+    def test_unreadable_spend_refuses_and_override_is_explicit(self):
+        r = self.mgpu("up", "s", "T4", "--max-life", "10m", ok=False,
+                      env={"FAKE_MODAL_METERED": "none"})
+        self.assertIn("can't be checked", r.stderr)
+        r = self.mgpu("up", "s", "G4", "--max-life", "1h", "--no-budget-check")
+        self.assertIn("budget check skipped", r.stderr)
+
+    def test_no_budget_file_warns_and_proceeds(self):
+        (self.tmp / "home/.config/mgpu/budget.json").unlink()
+        r = self.mgpu("up", "s", "G4")
+        self.assertIn("no budget configured", r.stderr)
 
 
 if __name__ == "__main__":

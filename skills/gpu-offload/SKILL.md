@@ -32,7 +32,7 @@ driver written for one runs on the other by calling the other script.
 | **Local 4090** | 24GB on one card; bf16, FlashAttention 2 | free | 1× |
 | **Kaggle T4 ×2** | 2 × 16GB separate cards; fp16 only (no bf16), no FlashAttention 2 | free; weekly quota that resets and expires unused; queue waits; runs capped at about 12h | several times slower |
 | **Colab G4** | 96GB on one card (RTX PRO 6000 Blackwell; bf16/fp8) | 8.90–10.05 CU/hr (≈ $0.9–1.0/hr at $9.99 per 100 CU) from a balance that expires at month end; observed charges suggest a ~15 min minimum per `up` (inferred); downloading results is billed VM time too | faster |
-| **Modal** | RTX PRO 6000 96GB (`G4`), also A100/H100 80GB, H200 141GB, B200/B300; one card per session | per second, no minimum: $3.03/hr for RTX PRO 6000 plus CPU/RAM used ($0.047/core-hr, $0.008/GiB-hr); $30/month free credit (≈ 9 h of RTX PRO 6000), then the card | same card as G4 |
+| **Modal** | RTX PRO 6000 96GB (`G4`), also A100/H100 80GB, H200 141GB, B200/B300; one card per session | per second, no minimum: $3.03/hr for RTX PRO 6000 plus CPU/RAM used ($0.047/core-hr, $0.008/GiB-hr); $30/month credit + $12.50 card limit, budgeted at $3.73/hr worst case, so ≤ ~11 h of RTX PRO 6000 a month | same card as G4 |
 
 Colab's A100 high-mem (6.77 CU/hr, VRAM unverified, hung once in testing), L4,
 and T4 are worse value than G4, the 4090, and Kaggle respectively. Use them
@@ -70,9 +70,13 @@ and fp16 can overflow on models built for bf16).
    - the run is long and unattended: Modal needs no attached client, `/vol`
      checkpoints survive the machine, and nothing hangs like `colab exec`;
    - or the Colab balance can't cover the job.
-   Beyond the free credit, Modal charges the user's card: if the estimate
-   goes past what's left of the credit, or you can't bound the runtime, ask
-   instead of proceeding.
+   Modal may spend the monthly credit plus the user's card limit ($30 + $12.50,
+   [references/modal.md](references/modal.md#before-starting)). `mgpu up`
+   refuses a session whose worst case (`--max-life` × rate) won't fit what's
+   left, because Modal cuts jobs at the limit. So size `--max-life` to the
+   job. If it doesn't fit, tell the user and offer Colab or waiting for the
+   reset; don't shorten `--max-life` below the job's real runtime just to
+   pass the check.
 
 Kaggle's unmodified default kernel image mirrors the scoring environment for
 code competitions. The T4 helper pins a Kaggle image snapshot so its packages

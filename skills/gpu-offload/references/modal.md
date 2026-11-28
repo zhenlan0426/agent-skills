@@ -19,8 +19,8 @@ as an alias for the same card. This file covers only what differs.
   account; without one, every GPU type fails with "Please add a payment method
   to use T4 GPU functions." Verified with modal 1.6.4 (2026-11-28).
 - **Money:** the Starter plan gives $30 of free credit per month. Usage past
-  that goes to the card, and `mgpu ls` / `down` print this cycle's metered
-  spend. Modal's billing data lags by about an hour or more, so `info --json`
+  that goes to the card, up to the user's spend limit (see Budget below).
+  `mgpu ls` and `down` print this cycle's metered spend and what's left. Modal's billing data lags by about an hour or more, so `info --json`
   and `down` also print an estimate: elapsed time × list rate, a floor (below).
 - **GPU:** use the one the user named. For the ≥80GB single-card jobs this
   skill exists for, use `RTX-PRO-6000` (alias `G4`). List prices from the
@@ -51,6 +51,26 @@ as an alias for the same card. This file covers only what differs.
   for what the job uses: 60GiB of host RAM and 4 busy cores add about
   $0.67/hr to the RTX PRO 6000's $3.03. **Not yet measured:** what a real
   27B training run uses.
+- **Budget (enforced by `mgpu up`):** the month may spend the $30 credit plus
+  the user's Modal spend limit, $12.50 (set in the dashboard). Modal stops
+  every job at that limit, so a job that crosses it is cut mid-run and its
+  spend is wasted. `~/.config/mgpu/budget.json` mirrors those two numbers,
+  because Modal's API doesn't expose the limit; keep it in sync if the user
+  changes the limit. `up` refuses (exit 2, before anything is created) a
+  session whose worst case won't fit:
+  - worst case = budget rate × `--max-life`. The budget rate is the GPU price
+    plus host use of 4 cores and 64GiB ($0.70/hr; 1 core + 4GiB for `cpu`):
+    $3.73/hr for `G4`, $1.29/hr for `T4`.
+  - left = credit + limit − $0.50 reserve − this cycle's metered spend − every
+    live session's worst case − sessions that ended in the last 3 h (billing
+    lags). `mgpu ls` prints it.
+  - So **size `--max-life` to the job** (expected runtime × 1.25 + 30 min). The
+    12 h default for `G4` ($44.80 worst case) never fits; a full month buys at
+    most about 11 h of G4. The refusal message says what `--max-life` fits.
+  - Whether to retry next cycle, use Colab, or override is the user's call.
+    `--no-budget-check` exists only for when the user says so.
+  - Spend outside `mgpu` (for example `modal run`) shows up in the metered
+    figure, but not until it has happened.
 - **No spot tier.** Modal Functions and GPU Sandboxes are preemptible at list
   price; there is no cheaper preemptible option. Region pinning costs
   1.15–1.75× and `mgpu` never does it.
@@ -63,7 +83,7 @@ as an alias for the same card. This file covers only what differs.
 ## Workflow
 
 ```bash
-mgpu up job1 G4 --retry-for 1h                 # = RTX-PRO-6000; auto-stops after 12h (--max-life, max 24h)
+mgpu up job1 G4 --max-life 9h --retry-for 1h  # = RTX-PRO-6000; size --max-life to the job (budget)
 mgpu push job1 ./myproj                        # -> /workspace/myproj
 mgpu secrets job1 kaggle hf                    # only if the job needs them
 mgpu setup job1 -- -r /workspace/myproj/requirements.txt
@@ -74,10 +94,11 @@ mgpu pull job1 /workspace/myproj/results.tar ./
 mgpu down job1                                 # always
 ```
 
-- **`--max-life` is a safety net, not a scheduler.** At 12 h (default,
-  `MGPU_MAX_LIFE`) Modal terminates the sandbox whatever it is doing, so a
-  forgotten session can't bill for days. Set it above the job's worst case.
-  For a 6–7 h job the default leaves margin; 24 h is Modal's limit.
+- **`--max-life` is the deadline and the budget.** When it runs out (default
+  12 h, `MGPU_MAX_LIFE`, at most 24 h) Modal terminates the sandbox whatever
+  it is doing, so a forgotten session can't bill for days. `up` also budgets
+  it in full. Set it above the job's real runtime, with checkpoints on `/vol`,
+  so a slow run can resume rather than restart.
 - **No client needs to stay attached.** `start` launches the job with
   `setsid nohup` inside the container. It kept running after the client exited
   (verified 2026-11-28). The local machine can sleep; `logs` and `wait`

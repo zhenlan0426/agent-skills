@@ -33,6 +33,10 @@ Usage:
   mgpu ls                                 live sessions + this billing cycle's spend
   mgpu info SESSION --json                provider, gpu, remote_root, state, cost
 
+Budget: ~/.config/mgpu/budget.json ({"monthly_credit", "monthly_limit"}) makes
+`up` refuse (exit 2) a session whose worst case, budget rate x --max-life,
+won't fit what is left this cycle. Size --max-life to the job.
+
 Env: MGPU_MAX_LIFE (default 12h) caps a sandbox's life, so a forgotten session
      stops billing on its own; MGPU_START_WAIT (default 60) is how long `start`
      waits for the job to confirm; MGPU_BACKEND=path/to/fake.py swaps the Modal
@@ -89,6 +93,15 @@ GPUS = {"T4": ("T4", 0.59), "L4": ("L4", 0.80), "A10": ("A10", 1.10),
 CPU_RATE, MEM_RATE = 0.0473, 0.008
 CPU_RATE_SANDBOX, MEM_RATE_SANDBOX = 0.1419, 0.024
 DEFAULT_CPU, DEFAULT_MEM = 0.125, 0.125       # Modal's minimum request (cores, GiB)
+# Monthly budget: credit + spend limit (Modal's dashboard limit isn't readable
+# through the API, so it is mirrored here). `up` refuses a session whose worst
+# case would cross it, because Modal stops everything at the limit mid-job.
+BUDGET_FILE = Path(os.environ.get("MGPU_BUDGET_FILE", Path.home() / ".config/mgpu/budget.json"))
+LEDGER = STATE_DIR / "ledger.jsonl"
+BILLING_LAG = 3 * 3600  # sessions that ended this recently may be missing from metered spend
+# Host use assumed in the worst case (billed on use, not request): a GPU job
+# with 4 busy cores and 64 GiB of RAM; a CPU rehearsal with 1 core and 4 GiB.
+HOST_ALLOWANCE = {True: (4, 64), False: (1, 4)}
 TORCH = os.environ.get("MGPU_TORCH", "2.15.0")
 PYTHON = os.environ.get("MGPU_PYTHON", "3.12")
 
@@ -379,6 +392,97 @@ def print_spend():
         f"used ${-s['credits']:.2f}, billed to card ${s['billed']:.2f} (reports lag ~1h)")
 
 
+def budget_rate(gpu_rate, cpu, mem, gpu):
+    """Worst-case USD/hour for the budget: GPU + the host allowance (or the
+    reservation, if larger)."""
+    c, m = HOST_ALLOWANCE[gpu]
+    return hourly(gpu_rate, max(cpu or 0, c), max(mem or 0, m), gpu)
+
+
+def load_budget():
+    """USD this cycle may reach (credit + limit - reserve), or None if unset."""
+    if not BUDGET_FILE.exists():
+        return None
+    try:
+        b = json.loads(BUDGET_FILE.read_text())
+        return float(b["monthly_credit"]) + float(b["monthly_limit"]) - float(b.get("reserve", 0.5))
+    except (ValueError, KeyError, TypeError) as e:
+        die(f"{BUDGET_FILE} is malformed ({e}); it needs monthly_credit and monthly_limit")
+
+
+def ledger(entry):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with open(LEDGER, "a") as f:
+        f.write(json.dumps(entry) + "\n")
+
+
+def budget_state(now=None):
+    """(total, metered, held, recent, spend) or None when no budget is set.
+    held: live sessions' worst case to their deadline (from their tags, so it
+    sees sessions started elsewhere). recent: sessions this machine started
+    that ended within BILLING_LAG, whose cost may not be metered yet. Both are
+    counted in full even if partly metered already: conservative on purpose."""
+    total = load_budget()
+    if total is None:
+        return None
+    now = now or time.time()
+    s = B.spend()
+    live = retrying(B.list, "listing sessions")
+    held, live_sids = 0.0, set()
+    for _, sid, t in live:
+        live_sids.add(sid)
+        try:
+            held += float(t["brate"]) * max(0.0, float(t["deadline"]) - float(t["started"])) / 3600
+        except (KeyError, ValueError):  # not tagged by this mgpu: assume Modal's 24h maximum
+            held += float(t.get("rate") or 4.0) * 24
+    ups, ends = {}, {}
+    if LEDGER.exists():
+        for line in LEDGER.read_text().splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            (ends if "ended" in e else ups)[e["sid"]] = e
+    recent = 0.0
+    for sid, u in ups.items():
+        if sid in live_sids:
+            continue
+        end = ends[sid]["ended"] if sid in ends else min(u["deadline"], now)
+        if now - end < BILLING_LAG:
+            recent += u["brate"] * max(0.0, end - u["started"]) / 3600
+    return total, (s["metered"] if s else None), held, recent, s
+
+
+def budget_line(st):
+    total, metered, held, recent, s = st
+    left = total - metered - held - recent
+    return left, (f"budget: ${left:.2f} left of ${total:.2f} this cycle (metered ${metered:.2f}, "
+                  f"live sessions' worst case ${held:.2f}, recently ended ${recent:.2f}; "
+                  f"resets {s['end']})")
+
+
+def check_budget(a, brate):
+    if a.no_budget_check:
+        say("budget check skipped (--no-budget-check)", err=True)
+        return
+    st = budget_state()
+    if st is None:
+        say(f"no budget configured ({BUDGET_FILE}); spend is not being checked", err=True)
+        return
+    if st[1] is None:
+        die("cannot read this cycle's spend from Modal, so the budget can't be checked. "
+            "Retry; pass --no-budget-check only if the user says so", 2)
+    left, line = budget_line(st)
+    need = brate * a.max_life / 3600
+    worst = f"this session's worst case ${need:.2f} (${brate:.2f}/h × {a.max_life / 3600:.1f}h --max-life)"
+    if need > left:
+        fits = max(0.0, left / brate)
+        die(f"{line}; {worst}. Refusing: Modal stops every job at the spend limit, so this one "
+            f"could be cut mid-run. If the job needs less, --max-life {fits:.1f}h fits; otherwise "
+            "wait for the reset, use another target, or ask the user", 2)
+    say(f"{line}; {worst}: fits")
+
+
 # Reads a job's state in one round trip. Clock values are the sandbox's own.
 PROBE = r"""
 import json, os, sys, time
@@ -504,13 +608,17 @@ def cmd_up(a):
     if key not in GPUS:
         die(f"unknown GPU '{a.gpu}'; choose from {sorted(GPUS)}")
     gpu, gpu_rate = GPUS[key]
+    if a.session == "mgpu":  # `ls` prints its summary lines as "[mgpu] ..."
+        die("the session name 'mgpu' is reserved; pick another")
     lock = session_lock(a.session)  # noqa: F841
     if retrying(lambda: B.find(a.session), "checking the session name") is not None:
         die(f"session '{a.session}' already exists. Use it as is, pick another name, "
             f"or replace it deliberately: `mgpu down {a.session}` first")
     rate = hourly(gpu_rate, a.cpu, a.memory, gpu=bool(gpu))
+    brate = budget_rate(gpu_rate, a.cpu, a.memory, gpu=bool(gpu))
+    check_budget(a, brate)
     tags = {"mgpu": "1", "session": a.session, "gpu": gpu or "cpu", "started": "",
-            "rate": f"{rate:.4f}", "volume": a.volume or ""}
+            "rate": f"{rate:.4f}", "brate": f"{brate:.4f}", "volume": a.volume or ""}
     say(f"requesting {gpu or 'CPU-only'} sandbox '{a.session}' (≥ ${rate:.2f}/h; auto-stops "
         f"after {a.max_life / 3600:.1f}h; the first use of an image builds it, ~1-2 min)")
     h = call(a.session, lambda: B.create(a.session, gpu, cpu=a.cpu, memory=a.memory,
@@ -563,7 +671,10 @@ def cmd_up(a):
     else:
         hardware = "cpu"
         print("CPU allocation (no GPU requested)")
-    tags.update(started=f"{started:.0f}", hardware=hardware[:200])
+    deadline = started + a.max_life
+    tags.update(started=f"{started:.0f}", deadline=f"{deadline:.0f}", hardware=hardware[:200])
+    ledger({"sid": B.sid(h), "session": a.session, "started": started, "deadline": deadline,
+            "brate": brate})
     call(a.session, lambda: B.set_tags(h, tags), "tagging the sandbox")
     print(f"[{a.session}] {B.sid(h)} | Hardware: {hardware} | ≥ ${rate:.2f}/h")
 
@@ -962,6 +1073,7 @@ def cmd_down(a):
         die(f"'{a.session}' still shows as running after terminate; it may still bill. "
             f"Retry `mgpu down {a.session}` or stop it in the Modal dashboard")
     state_file(a.session).unlink(missing_ok=True)
+    ledger({"sid": B.sid(h), "ended": time.time()})
     cost = est_cost(tags)
     say(f"'{a.session}' terminated; billing stopped" +
         (f" (≈ ${cost:.2f} at list rates, a floor)" if cost is not None else ""))
@@ -976,6 +1088,9 @@ def cmd_ls(a):
         print(f"[{session}] {sid} | Hardware: {tags.get('hardware', tags.get('gpu', '?'))} | "
               f"up {mins:.0f} min" + (f" | ≈ ${cost:.2f}" if cost is not None else ""))
     print_spend()
+    st = budget_state()
+    if st is not None and st[1] is not None:
+        say(budget_line(st)[1])
 
 
 def cmd_info(a):
@@ -1020,6 +1135,8 @@ def main():
     s.add_argument("--volume", default="mgpu-data", help="Modal Volume mounted at /vol")
     s.add_argument("--no-volume", dest="volume", action="store_const", const=None)
     s.add_argument("--high-mem", action="store_true", help="accepted for cgpu compatibility; ignored")
+    s.add_argument("--no-budget-check", action="store_true",
+                   help="start even if the worst case exceeds the budget (only when the user says so)")
     s.set_defaults(f=cmd_up)
     s = sub.add_parser("push"); s.add_argument("session"); s.add_argument("local")
     s.add_argument("remote", nargs="?"); s.set_defaults(f=cmd_push)

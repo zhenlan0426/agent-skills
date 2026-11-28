@@ -164,8 +164,12 @@ class Backend:
         self._put_meta(h, meta)
 
     def spend(self):
-        return {"start": "2026-11-01", "end": "2026-12-01", "metered": 1.25,
-                "billed": 0.0, "credits": -1.25}
+        """$FAKE_MODAL_METERED sets this cycle's metered USD; "none" = unavailable."""
+        metered = os.environ.get("FAKE_MODAL_METERED", "1.25")
+        if metered == "none":
+            return None
+        return {"start": "2026-11-01", "end": "2026-12-01", "metered": float(metered),
+                "billed": 0.0, "credits": -float(metered)}
 
 
 def lose(root, session):
