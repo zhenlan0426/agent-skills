@@ -86,7 +86,7 @@ class MgpuTest(unittest.TestCase):
     def test_cost_estimate_uses_gpu_list_price(self):
         self.mgpu("up", "s", "RTX-PRO-6000")
         tags = self.metas()[0]["tags"]
-        self.assertAlmostEqual(float(tags["rate"]), 3.03 + 0.125 * 0.1419 + 0.125 * 0.024, places=3)
+        self.assertAlmostEqual(float(tags["rate"]), 3.03 + 0.125 * 0.0473 + 0.125 * 0.008, places=3)
 
     # ------------------------------------------------------------- transport errors
 

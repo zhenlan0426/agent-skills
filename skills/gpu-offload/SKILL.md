@@ -32,7 +32,7 @@ driver written for one runs on the other by calling the other script.
 | **Local 4090** | 24GB on one card; bf16, FlashAttention 2 | free | 1× |
 | **Kaggle T4 ×2** | 2 × 16GB separate cards; fp16 only (no bf16), no FlashAttention 2 | free; weekly quota that resets and expires unused; queue waits; runs capped at about 12h | several times slower |
 | **Colab G4** | 96GB on one card (RTX PRO 6000 Blackwell; bf16/fp8) | 8.90–10.05 CU/hr (≈ $0.9–1.0/hr at $9.99 per 100 CU) from a balance that expires at month end; observed charges suggest a ~15 min minimum per `up` (inferred); downloading results is billed VM time too | faster |
-| **Modal** | RTX PRO 6000 96GB (`G4`), also A100/H100 80GB, H200 141GB, B200/B300; one card per session | per second, no minimum: $3.03/hr for RTX PRO 6000 plus CPU/RAM used at Sandbox rates (≈ $0.024/GiB-hr); $30/month free credit (≈ 9 h of RTX PRO 6000), then the card | same card as G4 |
+| **Modal** | RTX PRO 6000 96GB (`G4`), also A100/H100 80GB, H200 141GB, B200/B300; one card per session | per second, no minimum: $3.03/hr for RTX PRO 6000 plus CPU/RAM used ($0.047/core-hr, $0.008/GiB-hr); $30/month free credit (≈ 9 h of RTX PRO 6000), then the card | same card as G4 |
 
 Colab's A100 high-mem (6.77 CU/hr, VRAM unverified, hung once in testing), L4,
 and T4 are worse value than G4, the 4090, and Kaggle respectively. Use them

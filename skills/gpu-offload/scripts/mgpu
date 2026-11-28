@@ -82,8 +82,12 @@ GPUS = {"T4": ("T4", 0.59), "L4": ("L4", 0.80), "A10": ("A10", 1.10),
         "G4": ("RTX-PRO-6000", 3.03), "H100": ("H100", 3.95), "H100!": ("H100!", 3.95),
         "H200": ("H200", 4.54), "B200": ("B200", 6.25), "B300": ("B300", 7.10),
         "CPU": (None, 0.0)}
-# Sandboxes pay 3x list for CPU and memory ("CPU (Sandbox)" in the rates).
-CPU_RATE, MEM_RATE = 0.1419, 0.024            # per core-hour, per GiB-hour
+# CPU and memory, per core-hour and per GiB-hour. CPU-only Sandboxes pay the
+# 3x "(Sandbox)" rates; GPU Sandboxes are preemptible and paid list rates
+# (billing report 2026-11-28: a T4 run holding ~4 GiB for 3.4 min was charged
+# $0.00182 of memory, which is 4 GiB at $0.008, not 1.3 GiB at $0.024).
+CPU_RATE, MEM_RATE = 0.0473, 0.008
+CPU_RATE_SANDBOX, MEM_RATE_SANDBOX = 0.1419, 0.024
 DEFAULT_CPU, DEFAULT_MEM = 0.125, 0.125       # Modal's minimum request (cores, GiB)
 TORCH = os.environ.get("MGPU_TORCH", "2.15.0")
 PYTHON = os.environ.get("MGPU_PYTHON", "3.12")
@@ -130,9 +134,14 @@ class ModalBackend:
         self.modal, self.mexc = modal, mexc
         self._app = None
 
-    def app(self):
+    def app(self, create=False):
+        """The app holding the sessions; None if it doesn't exist and create is
+        False (read-only commands must not create it)."""
         if self._app is None:
-            self._app = self.modal.App.lookup(APP_NAME, create_if_missing=True)
+            try:
+                self._app = self.modal.App.lookup(APP_NAME, create_if_missing=create)
+            except self.mexc.NotFoundError:
+                return None
         return self._app
 
     def paths(self, h):
@@ -171,7 +180,7 @@ class ModalBackend:
             kw["cpu"] = cpu
         if memory:
             kw["memory"] = int(memory * 1024)
-        return m.Sandbox.create("sleep", "infinity", app=self.app(), name=session,
+        return m.Sandbox.create("sleep", "infinity", app=self.app(create=True), name=session,
                                 image=self.image(image), timeout=int(max_life),
                                 volumes=vols, workdir=self.ROOT, tags=tags, **kw)
 
@@ -193,6 +202,8 @@ class ModalBackend:
         return "rc" in box
 
     def find(self, session):
+        if self.app() is None:
+            return None
         try:
             return self._wrap(self.modal.Sandbox.from_name, APP_NAME, session)
         except Gone:
@@ -200,8 +211,12 @@ class ModalBackend:
 
     def list(self):
         out = []
+        if self.app() is None:
+            return out
         for sb in self._wrap(lambda: list(self.modal.Sandbox.list(app_id=self.app().app_id))):
             try:
+                if sb.poll() is not None:  # listed for a few seconds after terminating
+                    continue
                 tags = sb.get_tags()
             except Exception:
                 tags = {}
@@ -343,15 +358,16 @@ def est_cost(tags, now=None):
     """USD so far: GPU list price + CPU/memory requests at Sandbox rates. A
     floor: Modal bills CPU and memory on max(request, use)."""
     try:
-        hours = ((now or time.time()) - float(tags["started"])) / 3600
+        hours = max(0.0, (now or time.time()) - float(tags["started"])) / 3600
         rate = float(tags["rate"])
     except (KeyError, ValueError):
         return None
     return round(hours * rate, 4)
 
 
-def hourly(gpu_rate, cpu, mem):
-    return gpu_rate + (cpu or DEFAULT_CPU) * CPU_RATE + (mem or DEFAULT_MEM) * MEM_RATE
+def hourly(gpu_rate, cpu, mem, gpu=True):
+    c, m = (CPU_RATE, MEM_RATE) if gpu else (CPU_RATE_SANDBOX, MEM_RATE_SANDBOX)
+    return gpu_rate + (cpu or DEFAULT_CPU) * c + (mem or DEFAULT_MEM) * m
 
 
 def print_spend():
@@ -492,7 +508,7 @@ def cmd_up(a):
     if retrying(lambda: B.find(a.session), "checking the session name") is not None:
         die(f"session '{a.session}' already exists. Use it as is, pick another name, "
             f"or replace it deliberately: `mgpu down {a.session}` first")
-    rate = hourly(gpu_rate, a.cpu, a.memory)
+    rate = hourly(gpu_rate, a.cpu, a.memory, gpu=bool(gpu))
     tags = {"mgpu": "1", "session": a.session, "gpu": gpu or "cpu", "started": "",
             "rate": f"{rate:.4f}", "volume": a.volume or ""}
     say(f"requesting {gpu or 'CPU-only'} sandbox '{a.session}' (≥ ${rate:.2f}/h; auto-stops "
@@ -956,7 +972,7 @@ def cmd_ls(a):
     now = time.time()
     for session, sid, tags in retrying(B.list, "listing sessions"):
         cost = est_cost(tags, now)
-        mins = (now - float(tags["started"])) / 60 if tags.get("started") else 0
+        mins = max(0.0, now - float(tags["started"])) / 60 if tags.get("started") else 0
         print(f"[{session}] {sid} | Hardware: {tags.get('hardware', tags.get('gpu', '?'))} | "
               f"up {mins:.0f} min" + (f" | ≈ ${cost:.2f}" if cost is not None else ""))
     print_spend()
@@ -998,8 +1014,8 @@ def main():
     s.add_argument("--max-life", type=duration,
                    default=duration(os.environ.get("MGPU_MAX_LIFE", "12h")),
                    help="terminate the sandbox after this long, whatever it is doing (max 24h)")
-    s.add_argument("--cpu", type=float, help="reserved cores (billed at 3x CPU rate)")
-    s.add_argument("--memory", type=float, help="reserved GiB (billed at 3x memory rate)")
+    s.add_argument("--cpu", type=float, help="reserved cores (billed as max(request, use))")
+    s.add_argument("--memory", type=float, help="reserved GiB (billed as max(request, use))")
     s.add_argument("--image", help="registry image instead of the default torch image")
     s.add_argument("--volume", default="mgpu-data", help="Modal Volume mounted at /vol")
     s.add_argument("--no-volume", dest="volume", action="store_const", const=None)

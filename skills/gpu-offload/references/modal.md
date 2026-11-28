@@ -38,17 +38,19 @@ as an alias for the same card. This file covers only what differs.
   | `H100` / `H100!` | H100 | 80GB | 3.95 | plain `H100` may be upgraded to H200; `!` forbids it |
   | `H200` | H200 | 141GB | 4.54 | |
   | `B200` / `B300` | Blackwell | — | 6.25 / 7.10 | |
-  | `cpu` | none | — | ≈ 0.02 | plumbing rehearsals |
+  | `cpu` | none | — | ≈ 0.02 idle | plumbing rehearsals |
 
-  On top of the GPU price, Sandboxes pay **3× list for CPU and memory**:
-  $0.1419 per core-hour and $0.024 per GiB-hour. Modal bills max(request,
-  use). With no `--cpu` or `--memory`, the request is the minimum (0.125
-  cores, 128MiB), so the CPU and memory you actually use is billed. A job that
-  holds 60GiB of host RAM adds about $1.4/hr. **Not yet measured:** whether
-  GPU Sandboxes really pay the 3× rate (Modal's docs say GPU Sandboxes are
-  preemptible, and the 3× rate is described as non-preemptible pricing), and
-  what a real training job uses. Check `cost_by_resource` in the billing
-  report after the first long run (see "Checking spend").
+  On top of the GPU price come the CPU and memory the job uses. A **GPU**
+  Sandbox pays list rates: $0.0473 per core-hour and $0.008 per GiB-hour.
+  Measured from the billing report on 2026-11-28: a 3.4-minute T4 run that
+  held ~4GiB of host RAM was charged $0.00182 for memory. That is 4GiB at
+  $0.008, not 1.3GiB at the 3× Sandbox rate. A CPU-only Sandbox (`up NAME
+  cpu`) pays the 3× rates ($0.1419 and $0.024), which matters only for long
+  CPU rehearsals. Modal bills max(request, use). With no `--cpu` or
+  `--memory`, the request is the minimum (0.125 cores, 128MiB), so you pay
+  for what the job uses: 60GiB of host RAM and 4 busy cores add about
+  $0.67/hr to the RTX PRO 6000's $3.03. **Not yet measured:** what a real
+  27B training run uses.
 - **No spot tier.** Modal Functions and GPU Sandboxes are preemptible at list
   price; there is no cheaper preemptible option. Region pinning costs
   1.15–1.75× and `mgpu` never does it.
