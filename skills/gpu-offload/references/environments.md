@@ -96,8 +96,9 @@ reports the platform as `modal` and installs into the container's Python
   builds and caches a separate stock image for each torch version, and
   `envsetup` pins the installed torch during `setup` by default.
 - **Kaggle client (2026-11-29).** The stock image has no `kaggle` client.
-  Jobs that download Kaggle datasets should install their pinned client
-  version with `mgpu setup S -- kaggle==X`.
+  `kaggle` also imports `six` without declaring it, so install both. Jobs
+  that download Kaggle datasets should install their pinned client
+  version with `mgpu setup S -- kaggle==X six==Y`.
 
 ### Kaggle
 
