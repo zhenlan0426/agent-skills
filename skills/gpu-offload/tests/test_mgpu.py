@@ -93,6 +93,24 @@ class MgpuTest(MgpuBase):
         tags = self.metas()[0]["tags"]
         self.assertAlmostEqual(float(tags["rate"]), 3.03 + 0.125 * 0.0473 + 0.125 * 0.008, places=3)
 
+    def test_tag_limit_with_cpu_memory_and_default_volume(self):
+        self.mgpu("up", "s", "cpu", "--max-life", "30m", "--cpu", "2", "--memory", "4")
+        tags = self.metas()[0]["tags"]
+        self.assertLessEqual(len(tags), 10)
+        self.assertEqual((tags["cpu"], tags["memory"], tags["volume"]), ("2", "4", "mgpu-data"))
+        self.assertEqual(float(tags["deadline"]) - float(tags["started"]), 1800)
+        self.assertEqual(tags["hardware"], "cpu")
+
+    def test_tag_update_failure_reports_that_the_sandbox_is_still_billing(self):
+        r = self.mgpu("up", "s", "cpu", ok=False, env={"FAKE_MODAL_SET_TAGS_FAIL": "1"})
+        self.assertIn("STILL BILLING", r.stderr)
+        self.assertIn("mgpu down s", r.stderr)
+        self.assertIn("tag update rejected", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual([m["state"] for m in self.metas()], ["running"])
+        self.mgpu("down", "s")
+        self.assertEqual([m["state"] for m in self.metas()], ["terminated"])
+
     # ------------------------------------------------------------- transport errors
 
     def test_wait_retries_transport_errors(self):

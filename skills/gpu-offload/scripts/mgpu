@@ -76,6 +76,7 @@ START_WAIT = int(os.environ.get("MGPU_START_WAIT", 60))
 TERM_GRACE = float(os.environ.get("MGPU_TERM_GRACE", 5))
 KILL_WAIT = float(os.environ.get("MGPU_KILL_WAIT", 5))
 TRANSPORT_TRIES = 5
+SANDBOX_TAG_LIMIT = 10
 RETRY_BASE = float(os.environ.get("MGPU_RETRY_BASE", 2))  # backoff: base * 2**attempt s
 # `up` waits this long for the container to be scheduled even without
 # --retry-for: Modal queues a GPU request instead of refusing it outright.
@@ -302,13 +303,15 @@ B = None  # set in main()
 
 # ---------------------------------------------------------------- helpers
 
-def retrying(fn, what, tries=TRANSPORT_TRIES):
-    """Call fn, retrying transport errors with backoff. Gone propagates."""
+def retrying(fn, what, tries=TRANSPORT_TRIES, *, raise_on_exhaustion=False):
+    """Retry Transport with backoff, then exit unless the caller handles it. Gone propagates."""
     for attempt in range(1, tries + 1):
         try:
             return fn()
         except Transport as e:
             if attempt == tries:
+                if raise_on_exhaustion:
+                    raise
                 die(f"{what}: transport error after {tries} attempts: {e}")
             say(f"{what}: transport error ({e}); retry {attempt}/{tries - 1}", err=True)
             time.sleep(min(RETRY_BASE * 2 ** attempt, 30))
@@ -624,9 +627,13 @@ def cmd_up(a):
         say("no --cpu/--memory: reserving Modal's minimum (0.125 cores, 128 MiB); host CPU "
             "and RAM above that are best-effort. For a real run, size them "
             "(references/modal.md#sizing-cpu-and-memory)", err=True)
-    tags = {"mgpu": "1", "session": a.session, "gpu": gpu or "cpu", "started": "",
+    # Declare every tag before allocation, including values filled in after startup.
+    tags = {"session": a.session, "gpu": gpu or "cpu", "started": "", "deadline": "",
+            "hardware": gpu or "cpu",
             "rate": f"{rate:.4f}", "brate": f"{brate:.4f}", "volume": a.volume or "",
             "cpu": f"{a.cpu:g}" if a.cpu else "", "memory": f"{a.memory:g}" if a.memory else ""}
+    if len(tags) > SANDBOX_TAG_LIMIT:
+        die(f"sandbox needs {len(tags)} tags, but Modal allows {SANDBOX_TAG_LIMIT}")
     say(f"requesting {gpu or 'CPU-only'} sandbox '{a.session}' (≥ ${rate:.2f}/h; auto-stops "
         f"after {a.max_life / 3600:.1f}h; the first use of an image builds it, ~1-2 min)")
     h = call(a.session, lambda: B.create(a.session, gpu, cpu=a.cpu, memory=a.memory,
@@ -683,7 +690,13 @@ def cmd_up(a):
     tags.update(started=f"{started:.0f}", deadline=f"{deadline:.0f}", hardware=hardware[:200])
     ledger({"sid": B.sid(h), "session": a.session, "started": started, "deadline": deadline,
             "brate": brate})
-    call(a.session, lambda: B.set_tags(h, tags), "tagging the sandbox")
+    try:
+        retrying(lambda: B.set_tags(h, tags), "tagging the sandbox", raise_on_exhaustion=True)
+    except Gone:
+        gone(a.session)
+    except Exception as e:
+        die(f"{a.session} is running and STILL BILLING, but tagging the sandbox failed ({e}); "
+            f"`mgpu down {a.session}` unless you want to inspect it")
     print(f"[{a.session}] {B.sid(h)} | Hardware: {hardware} | ≥ ${rate:.2f}/h")
 
 
@@ -1398,7 +1411,12 @@ def main():
     if a.c == "up" and not 0 < a.max_life <= 24 * 3600:
         die("--max-life must be between 1s and 24h (Modal's Sandbox limit)")
     B = load_backend()
-    a.f(a)
+    try:
+        a.f(a)
+    except BrokenPipeError:
+        with open(os.devnull, "w") as devnull:
+            os.dup2(devnull.fileno(), sys.stdout.fileno())
+        sys.exit(0)
 
 
 if __name__ == "__main__":

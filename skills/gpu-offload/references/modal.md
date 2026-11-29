@@ -18,6 +18,8 @@ as an alias for the same card. This file covers only what differs.
   try to fix auth any other way. GPUs also need a payment method on the
   account; without one, every GPU type fails with "Please add a payment method
   to use T4 GPU functions." Verified with modal 1.6.4 (2026-11-28).
+- **Local Python (2026-11-29).** The `mgpu` shebang runs `python3` from `PATH`.
+  That interpreter must be able to `import modal`.
 - **Money:** the Starter plan gives $30 of free credit per month. Usage past
   that goes to the card, up to the user's spend limit (see Budget below).
   `mgpu ls` and `down` print this cycle's metered spend and what's left. Modal's billing data lags by about an hour or more, so `info --json`
@@ -188,7 +190,9 @@ mgpu down job1                                 # always
   (about 1 minute for torch) and caches it, so later `up`s take seconds. The
   build is billed as CPU time, fractions of a cent. `setup` runs `envsetup`
   like everywhere else; it identifies the platform as `modal` and installs
-  into the container's Python, which is disposable.
+  into the container's Python, which is disposable. See the
+  [Modal environment notes](environments.md#modal) for torch and Kaggle
+  setup findings from 2026-11-29.
 - **Disk:** 512GiB per-container quota on the local overlay at `/` (549GB
   free reported), written at 4.8GB/s, not billed, and not adjustable for
   Sandboxes. The 27B base (52GB) plus checkpoints fits.
@@ -256,8 +260,14 @@ isolate one run's cost, give it its own `MGPU_APP`. The app itself stays
 - **Transport errors** (stream resets, gRPC hiccups) are retried 5 times with
   backoff inside each command. After that the command exits 1, never 3. A
   driver treats that as "retry", not as a lost machine.
-- **`up` after the container started but `nvidia-smi` failed** exits nonzero
-  with "STILL BILLING" in the message. Inspect with `mgpu sh`, or `mgpu down`.
+- **Post-start checks.** If `nvidia-smi` or the tag update fails while the
+  sandbox is still running, `up` exits nonzero with "STILL BILLING" and
+  `mgpu down SESSION` in the message.
+- **10-tag limit (2026-11-29, Modal 1.6.4).** `mgpu up modal-plumbing cpu
+  --max-life 30m` started a sandbox, then crashed trying to set 11 tags.
+  Missing tags left cost and budget calculations without the session's
+  timing and rate metadata. The fix removes the unused `mgpu` tag and
+  checks the full tag count before creating the sandbox.
 - **`down` checks that the sandbox is really gone.** If it still shows as
   running, it says so and exits 1. Stop it in the Modal dashboard
   (`mgpu ls` lists every live session).

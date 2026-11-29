@@ -11,6 +11,7 @@ Failure injection (environment variables, each a count of calls to fail):
   FAKE_MODAL_EXEC_TRANSPORT=N  the first N exec calls raise a transport error
   FAKE_MODAL_GET_FAIL=N        the first N downloads write half the file, then fail
   FAKE_MODAL_PUT_FAIL=N        the first N uploads write half the file, then fail
+  FAKE_MODAL_SET_TAGS_FAIL=N   the first N tag updates raise InvalidError
 Every call is appended to $FAKE_MODAL/calls.log (argv only, never file bodies).
 """
 import json
@@ -22,6 +23,15 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(os.environ.get("FAKE_MODAL", "/nonexistent"))
+
+
+class InvalidError(Exception):
+    """Stand-in for modal.exception.InvalidError."""
+
+
+def check_tags(tags):
+    if len(tags) > 10:
+        raise InvalidError("sandboxes have a limit of 10 tags")
 
 
 def take(name):
@@ -68,6 +78,7 @@ class Backend:
 
     def create(self, session, gpu, *, cpu, memory, max_life, volume, image, tags):
         self.log("create", session, gpu, cpu, memory, max_life, volume, image)
+        check_tags(tags)
         h = "sb-" + uuid.uuid4().hex[:10]
         for sub in ("workspace", "home", "tmp"):
             (self._dir(h) / sub).mkdir(parents=True)
@@ -105,6 +116,9 @@ class Backend:
 
     def set_tags(self, h, tags):
         meta = self._alive(h)
+        check_tags(tags)
+        if take("SET_TAGS_FAIL"):
+            raise InvalidError("tag update rejected (injected)")
         meta["tags"] = tags
         self._put_meta(h, meta)
 

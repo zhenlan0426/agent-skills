@@ -87,9 +87,17 @@ so the first `mgpu setup` installs the whole project stack (with torch
 pinned, as everywhere). The driver is 620.70.06; its `nvidia-smi` prints
 `CUDA UMD Version: 13.5`, which `probe` reads as the driver CUDA. `envsetup`
 reports the platform as `modal` and installs into the container's Python
-(the container is disposable). Change the image's torch with `MGPU_TORCH`,
-not with `--allow torch`, so the change is cached in the image instead of
-reinstalled every session.
+(the container is disposable).
+
+- **Torch compatibility (2026-11-29).** The stock `MGPU_TORCH` default of
+  `2.15.0` conflicts with the cLLM project's Unsloth release, which is built
+  for an older torch. Set `MGPU_TORCH` to the project's locked version before
+  `mgpu up`. The cLLM driver uses its venv's torch version, `2.11.0`. Modal
+  builds and caches a separate stock image for each torch version, and
+  `envsetup` pins the installed torch during `setup` by default.
+- **Kaggle client (2026-11-29).** The stock image has no `kaggle` client.
+  Jobs that download Kaggle datasets should install their pinned client
+  version with `mgpu setup S -- kaggle==X`.
 
 ### Kaggle
 
