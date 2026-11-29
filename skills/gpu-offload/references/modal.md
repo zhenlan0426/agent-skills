@@ -36,7 +36,7 @@ as an alias for the same card. This file covers only what differs.
   | `A10` | A10G | 24GB | 1.10 | |
   | `L40S` | L40S | 48GB | 1.95 | |
   | `A100-40GB` / `A100-80GB` | A100 | 40/80GB | 2.10 / 2.50 | Ampere: bf16 works, slower |
-  | `RTX-PRO-6000` (`G4`) | RTX PRO 6000 Blackwell | 96GB (not yet measured here) | 3.03 | the default for big jobs |
+  | `RTX-PRO-6000` (`G4`) | RTX PRO 6000 Blackwell | 96GB (`nvidia-smi`: 97887 MiB, 2026-11-29) | 3.03 | the default for big jobs |
   | `H100` / `H100!` | H100 | 80GB | 3.95 | plain `H100` may be upgraded to H200; `!` forbids it |
   | `H200` | H200 | 141GB | 4.54 | |
   | `B200` / `B300` | Blackwell | — | 6.25 / 7.10 | |
@@ -77,7 +77,8 @@ as an alias for the same card. This file covers only what differs.
   for the container (10 min by default, or `--retry-for`, whichever is
   longer), then cancels the queued sandbox and exits 75. Nothing ran, so
   nothing was billed. `--retry-every` is accepted and ignored. T4 and CPU
-  started within 2 s. **Not yet measured:** RTX PRO 6000 queue times.
+  started within 2 s. RTX PRO 6000 started in 1 s once, on a Sunday afternoon (2026-11-29 13:41 UTC);
+  one sample, not a queue-time distribution.
 
 ## Sizing CPU and memory
 
@@ -150,10 +151,12 @@ The budget check assumes at least 4 cores and 64GiB of use per GPU session
 that bursts well past 64GiB unreserved isn't covered by the check. That is
 another reason to reserve what `stats` measured.
 
-**Not yet verified on real Modal:** which counters `stats` can read there.
-Modal's default runtime is gVisor, and `stats` prints its source (`cgroup2`,
-`cgroup1` or `proc`) plus the procfs view. Also unknown: whether Modal bills
-reclaimable page cache as memory use.
+**On real Modal (RTX PRO 6000, 2026-11-29):** `stats` read `cgroup1`: cores
+used, current memory, GPU utilization, VRAM and disk worked; the anonymous
+working set and lifetime peak printed `?`. Example, a Qwen3-14B bf16 LoRA
+(36 layers, micro-batch 8, pre-tokenized shards): 1.0 core, 11 GiB, GPU 100%,
+54 of 96 GiB VRAM, so `--cpu 2 --memory 16` would have been enough. Still
+unknown: whether Modal bills reclaimable page cache as memory use.
 
 ## Workflow
 
