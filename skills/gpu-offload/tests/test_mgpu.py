@@ -241,6 +241,27 @@ class MgpuBudgetTest(MgpuBase):
         r = self.mgpu("up", "s", "T4", "--max-life", "10m", ok=False)
         self.assertIn("recently ended $0.44", r.stderr)
 
+    def test_recently_ended_hold_drops_what_the_hourly_report_already_bills(self):
+        now = time.time()
+        hour = now // 3600 * 3600
+        ledger = self.tmp / "home/.cache/mgpu/ledger.jsonl"
+        ledger.parent.mkdir(parents=True)
+        with open(ledger, "w") as f:  # worst case 0.6 * 29 min = 0.29
+            f.write(json.dumps({"sid": "sb-r", "session": "r", "started": now - 1800,
+                                "deadline": now + 3600, "brate": 0.6, "app": "mgpu"}) + "\n")
+            f.write(json.dumps({"sid": "sb-r", "ended": now - 60}) + "\n")
+        window = (now - 1800) // 3600 * 3600
+        cases = [  # report rows, expected hold
+            ([["mgpu", window, 0.25]], "0.04"),            # billed: only the excess over it is held
+            ([["mgpu", window - 3600, 0.25]], "0.29"),     # before the window: not this session
+            ([["other-app", window, 0.25]], "0.29"),       # another app's spend
+            ([["mgpu", window, 0.25], ["x", hour, 0.60]], "0.29"),  # report 0.85 runs 0.35 ahead of metered 0.50
+            ("none", "0.29")]                              # no report: hold it all
+        for rows, held in cases:
+            report = rows if rows == "none" else json.dumps(rows)
+            r = self.mgpu("ls", env={"FAKE_MODAL_REPORT": report})
+            self.assertIn(f"recently ended ${held}", r.stdout, rows)
+
     def test_unreadable_spend_refuses_and_override_is_explicit(self):
         r = self.mgpu("up", "s", "T4", "--max-life", "10m", ok=False,
                       env={"FAKE_MODAL_METERED": "none"})

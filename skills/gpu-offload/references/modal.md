@@ -61,8 +61,21 @@ as an alias for the same card. This file covers only what differs.
     plus host use of 4 cores and 64GiB ($0.70/hr; 1 core + 4GiB for `cpu`):
     $3.73/hr for `G4`, $1.29/hr for `T4`.
   - left = credit + limit − $0.50 reserve − this cycle's metered spend − every
-    live session's worst case − sessions that ended in the last 3 h (billing
-    lags). `mgpu ls` prints it.
+    live session's worst case − the unbilled part of sessions that ended in
+    the last 3 h. `mgpu ls` prints it.
+  - "Recently ended" is those sessions at their budget rate, minus what
+    Modal's hourly report (`modal billing report --resolution h`) already
+    bills their apps since the hour the earliest one started. Before
+    2026-11-29 it held the full worst case for 3 h on top of `metered`, which
+    already included the run: a 3.1 h G4 run counted twice ($11.73 extra) and
+    refused a session that fit. The billing summary and hourly report both
+    held that run within 50 minutes of its end. Only when the report is
+    unavailable is the full estimate held; the leftover after billing is the
+    gap between the $3.73/hr budget rate and the ~$3.25/hr actually billed.
+  - **Checking the real spend by hand:** `modal billing report --start
+    YYYY-MM-01 --end YYYY-MM-01 --csv` (daily rows per app), or `--resolution
+    h` for at most 7 days. Compare with `metered` in `mgpu ls`, not with
+    session estimates added on top of it.
   - So **size `--max-life` to the job** (expected runtime × 1.25 + 30 min). The
     12 h default for `G4` ($44.80 worst case) never fits; a full month buys at
     most about 11 h of G4. The refusal message says what `--max-life` fits.

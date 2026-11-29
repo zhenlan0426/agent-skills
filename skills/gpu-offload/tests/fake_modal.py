@@ -183,7 +183,15 @@ class Backend:
         if metered == "none":
             return None
         return {"start": "2026-11-01", "end": "2026-12-01", "metered": float(metered),
-                "billed": 0.0, "credits": -float(metered)}
+                "billed": 0.0, "credits": -float(metered), "start_ts": 0.0}
+
+    def report(self, since, resolution="h"):
+        """$FAKE_MODAL_REPORT: JSON [[app, hour start epoch, USD], ...]; "none" = unavailable.
+        Daily resolution returns the same rows (only their sum is used)."""
+        rows = os.environ.get("FAKE_MODAL_REPORT", "[]")
+        if rows == "none":
+            return None
+        return [tuple(r) for r in json.loads(rows) if r[1] >= since]
 
 
 def lose(root, session):

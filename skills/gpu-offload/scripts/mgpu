@@ -103,6 +103,9 @@ DEFAULT_CPU, DEFAULT_MEM = 0.125, 0.125       # Modal's minimum request (cores, 
 BUDGET_FILE = Path(os.environ.get("MGPU_BUDGET_FILE", Path.home() / ".config/mgpu/budget.json"))
 LEDGER = STATE_DIR / "ledger.jsonl"
 BILLING_LAG = 3 * 3600  # sessions that ended this recently may be missing from metered spend
+# 2026-11-29: Modal's summary and hourly report already held a session 50 min
+# after it ended, so a recently ended session holds only what the hourly
+# report hasn't billed yet (see budget_state).
 # Host use assumed in the worst case (billed on use, not request): a GPU job
 # with 4 busy cores and 64 GiB of RAM; a CPU rehearsal with 1 core and 4 GiB.
 HOST_ALLOWANCE = {True: (4, 64), False: (1, 4)}
@@ -281,7 +284,18 @@ class ModalBackend:
             return None
         return {"start": s.start.date().isoformat(), "end": s.end.date().isoformat(),
                 "metered": float(s.metered_cost), "billed": float(s.billed_cost),
-                "credits": float(s.adjustments.get("Credits", 0))}
+                "credits": float(s.adjustments.get("Credits", 0)), "start_ts": s.start.timestamp()}
+
+    def report(self, since, resolution="h"):
+        """[(app name, interval start epoch, USD)] billed since `since`, or None.
+        Modal refuses hourly reports spanning more than 7 days."""
+        import datetime as dt
+        try:
+            items = self.modal.Workspace.from_context().billing.report(
+                start=dt.datetime.fromtimestamp(since, dt.timezone.utc), resolution=resolution)
+            return [(i.description, i.interval_start.timestamp(), float(i.cost)) for i in items]
+        except Exception:
+            return None
 
 
 def load_backend():
@@ -425,9 +439,12 @@ def ledger(entry):
 def budget_state(now=None):
     """(total, metered, held, recent, spend) or None when no budget is set.
     held: live sessions' worst case to their deadline (from their tags, so it
-    sees sessions started elsewhere). recent: sessions this machine started
-    that ended within BILLING_LAG, whose cost may not be metered yet. Both are
-    counted in full even if partly metered already: conservative on purpose."""
+    sees sessions started elsewhere), counted in full even if partly metered.
+    recent: sessions this machine started that ended within BILLING_LAG, at
+    their budget rate, minus what Modal's hourly report already bills their
+    apps from the hour the earliest of them started (any older session that
+    overlaps that window joins the estimate, so the subtraction can't eat into
+    it). Without a report the full estimate is held."""
     total = load_budget()
     if total is None:
         return None
@@ -449,13 +466,26 @@ def budget_state(now=None):
             except ValueError:
                 continue
             (ends if "ended" in e else ups)[e["sid"]] = e
-    recent = 0.0
+    runs = []
     for sid, u in ups.items():
         if sid in live_sids:
             continue
         end = ends[sid]["ended"] if sid in ends else min(u["deadline"], now)
-        if now - end < BILLING_LAG:
-            recent += u["brate"] * max(0.0, end - u["started"]) / 3600
+        runs.append((u.get("app", "mgpu"), u["started"], end, u["brate"]))
+    fresh = [r for r in runs if now - r[2] < BILLING_LAG]
+    if not fresh:
+        return total, (s["metered"] if s else None), held, 0.0, s
+    window = min(r[1] for r in fresh) // 3600 * 3600
+    counted = [r for r in runs if r[2] > window]
+    recent = sum(brate * max(0.0, end - started) / 3600 for _, started, end, brate in counted)
+    rows = B.report(window) if s and "start_ts" in s else None
+    cycle = B.report(s["start_ts"], "d") if rows is not None else None
+    if cycle is not None:
+        apps = {r[0] for r in counted}
+        billed = sum(c for app, _, c in rows if app in apps)
+        # A report ahead of the summary would subtract cost `metered` lacks.
+        billed -= max(0.0, sum(c for *_, c in cycle) - s["metered"])
+        recent = max(0.0, recent - max(0.0, billed))
     return total, (s["metered"] if s else None), held, recent, s
 
 
@@ -689,7 +719,7 @@ def cmd_up(a):
     deadline = started + a.max_life
     tags.update(started=f"{started:.0f}", deadline=f"{deadline:.0f}", hardware=hardware[:200])
     ledger({"sid": B.sid(h), "session": a.session, "started": started, "deadline": deadline,
-            "brate": brate})
+            "brate": brate, "app": APP_NAME})
     try:
         retrying(lambda: B.set_tags(h, tags), "tagging the sandbox", raise_on_exhaustion=True)
     except Gone:
