@@ -1,5 +1,5 @@
 {
-  "lastUpdated": 1796154618643,
+  "lastUpdated": 1796166675417,
   "skills": [
     {
       "skillId": "import-memory",
@@ -28,7 +28,7 @@
       "name": "pdf",
       "description": "Use this skill whenever the user wants to do anything with PDF files. This includes reading or extracting text/tables from PDFs, combining or merging multiple PDFs into one, splitting PDFs apart, rotating pages, adding watermarks, creating new PDFs, filling PDF forms, encrypting/decrypting PDFs, extracting images, and OCR on scanned PDFs to make them searchable. If the user mentions a .pdf file or asks to produce one, use this skill.",
       "source": "anthropic",
-      "updatedAt": "2026-11-06T23:00:36.135606Z"
+      "updatedAt": "2026-12-01T23:00:26.294360Z"
     },
     {
       "skillId": "skill-creator",
