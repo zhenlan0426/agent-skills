@@ -1,5 +1,5 @@
 {
-  "lastUpdated": 1796276740148,
+  "lastUpdated": 1796336371728,
   "skills": [
     {
       "skillId": "import-memory",
@@ -107,7 +107,7 @@
       "name": "artifact-emulator",
       "description": "See a page, slide deck or design canvas artifact you made, close to how a person will see it: open its files in the real artifact viewer inside this cloud session, then screenshot it and read its console errors with a short Python Playwright script. Use it when the person asks to see or check how it looks, or when the artifact type's own instructions tell you to check. Where a type's instructions say not to check unless asked, they win. Never a step before saving or publishing, nor a routine after every save. Not for web apps or pages that are not artifacts. Cloud sessions only (built for cloud Cowork): elsewhere its script stops with a one-line reason. Only you see the result.",
       "source": "anthropic-example",
-      "updatedAt": "2026-12-02T19:00:20.360987Z"
+      "updatedAt": "2026-12-03T22:00:25.778614Z"
     }
   ]
 }
