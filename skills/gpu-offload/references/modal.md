@@ -272,7 +272,12 @@ isolate one run's cost, give it its own `MGPU_APP`. The app itself stays
 - **Preemption:** GPU Sandboxes can be preempted. The sandbox disappears, and
   `wait`/`logs` say `session '<name>' is gone` (exit 3). Resume from the last
   `/vol` checkpoint with a new `up`, after telling the user what was lost and
-  what the rerun costs. **Not yet observed.**
+  what the rerun costs. **Observed 2026-12-05:** an RTX PRO 6000 sandbox was
+  preempted 28 min into a run; `Sandbox.from_id(id).poll()` returned 137, and
+  `modal app logs mgpu --since 3h` showed "Container terminated due to
+  preemption" (the sandbox's own stdout and stderr were empty). A local DNS
+  outage at the same time made `wait` print transport errors first, so check
+  the app log before blaming the job.
 - **Transport errors** (stream resets, gRPC hiccups) are retried 5 times with
   backoff inside each command. After that the command exits 1, never 3. A
   driver treats that as "retry", not as a lost machine.
