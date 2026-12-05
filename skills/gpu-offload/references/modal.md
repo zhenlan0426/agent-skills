@@ -83,9 +83,16 @@ as an alias for the same card. This file covers only what differs.
     `--no-budget-check` exists only for when the user says so.
   - Spend outside `mgpu` (for example `modal run`) shows up in the metered
     figure, but not until it has happened.
-- **No spot tier.** Modal Functions and GPU Sandboxes are preemptible at list
-  price; there is no cheaper preemptible option. Region pinning costs
-  1.15–1.75× and `mgpu` never does it.
+- **No spot tier, and no way out of preemption.** Modal Functions and GPU
+  Sandboxes are preemptible at list price; there is no cheaper preemptible
+  option. Nor is there a non-preemptible one for GPUs: `Sandbox.create` has no
+  such parameter, and `nonpreemptible=True` is "not supported for GPU
+  Functions" (modal.com/docs/guide/preemption, read 2026-12-05; it says
+  preemptions are rare but more likely the longer a run lasts). So every long
+  GPU run must checkpoint off the container (`/vol` or home) at an interval
+  you can afford to lose, and its `--max-life` and budget should leave room
+  to redo that interval. Region pinning costs 1.15–1.75× and `mgpu` never
+  does it.
 - **Capacity:** Modal queues a GPU request instead of refusing it. `up` waits
   for the container (10 min by default, or `--retry-for`, whichever is
   longer), then cancels the queued sandbox and exits 75. Nothing ran, so
@@ -269,15 +276,18 @@ isolate one run's cost, give it its own `MGPU_APP`. The app itself stays
 
 ## Failure modes
 
-- **Preemption:** GPU Sandboxes can be preempted. The sandbox disappears, and
-  `wait`/`logs` say `session '<name>' is gone` (exit 3). Resume from the last
-  `/vol` checkpoint with a new `up`, after telling the user what was lost and
-  what the rerun costs. **Observed 2026-12-05:** an RTX PRO 6000 sandbox was
-  preempted 28 min into a run; `Sandbox.from_id(id).poll()` returned 137, and
-  `modal app logs mgpu --since 3h` showed "Container terminated due to
-  preemption" (the sandbox's own stdout and stderr were empty). A local DNS
-  outage at the same time made `wait` print transport errors first, so check
-  the app log before blaming the job.
+- **Preemption:** GPU Sandboxes can be preempted (see No spot tier above).
+  The sandbox disappears and `wait`/`logs`/`stats` exit 3 with
+  `session '<name>' is gone (<reason>)`. The reason comes from the sandbox's
+  exit code and `modal app logs` (the sandbox's own stdout/stderr are empty
+  after a kill): `preempted by Modal, exit 137: <Modal's log line>`,
+  `--max-life ran out`, or `sandbox terminated, exit N; ... shows no
+  preemption` (then look for a fault in the job). A preemption is not the
+  job's fault, so rerun it unchanged from the last checkpoint with a new
+  `up`, after telling the user what was lost and what the rerun costs.
+  Observed once (2026-12-05): an RTX PRO 6000 sandbox was preempted 28 min
+  into a run, before its first checkpoint, with a local DNS outage at the
+  same moment making `wait` print transport errors first.
 - **Transport errors** (stream resets, gRPC hiccups) are retried 5 times with
   backoff inside each command. After that the command exits 1, never 3. A
   driver treats that as "retry", not as a lost machine.

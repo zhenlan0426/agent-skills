@@ -12,6 +12,7 @@ Failure injection (environment variables, each a count of calls to fail):
   FAKE_MODAL_GET_FAIL=N        the first N downloads write half the file, then fail
   FAKE_MODAL_PUT_FAIL=N        the first N uploads write half the file, then fail
   FAKE_MODAL_SET_TAGS_FAIL=N   the first N tag updates raise InvalidError
+  FAKE_MODAL_END=[rc, logs]    what end_reason reports for an ended sandbox
 Every call is appended to $FAKE_MODAL/calls.log (argv only, never file bodies).
 """
 import json
@@ -192,6 +193,11 @@ class Backend:
         if rows == "none":
             return None
         return [tuple(r) for r in json.loads(rows) if r[1] >= since]
+
+
+    def end_reason(self, sid, since):
+        """$FAKE_MODAL_END: JSON [exit code, app log text]; unset = [None, None]."""
+        return tuple(json.loads(os.environ.get("FAKE_MODAL_END", "[null, null]")))
 
 
 def lose(root, session):

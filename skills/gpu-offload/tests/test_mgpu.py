@@ -324,6 +324,27 @@ class StatsTest(MgpuBase):
         fake_modal.lose(self.fake, "s")
         self.assertEqual(self.mgpu("stats", "s", "--sample", "1", ok=False).returncode, 3)
 
+    def test_a_preempted_session_says_so(self):
+        self.mgpu("up", "s", "T4")
+        sys.path.insert(0, str(HERE))
+        import fake_modal
+        fake_modal.lose(self.fake, "s")
+        line = time.strftime("%Y-%m-%d %H:%M:%S+00:00", time.gmtime(time.time() + 5))
+        logs = f"2020-01-01 00:00:00+00:00 Container terminated due to preemption.\n" \
+               f"{line} Container terminated due to preemption.\n"
+        r = self.mgpu("stats", "s", "--sample", "1", ok=False, env={"FAKE_MODAL_END": json.dumps([137, logs])})
+        self.assertEqual(r.returncode, 3)
+        self.assertIn(f"session 's' is gone (preempted by Modal, exit 137: {line} Container", r.stderr)
+
+    def test_a_session_ended_without_preemption_says_so(self):
+        self.mgpu("up", "s", "T4")
+        sys.path.insert(0, str(HERE))
+        import fake_modal
+        fake_modal.lose(self.fake, "s")
+        logs = "2020-01-01 00:00:00+00:00 Container terminated due to preemption.\n"
+        r = self.mgpu("stats", "s", "--sample", "1", ok=False, env={"FAKE_MODAL_END": json.dumps([137, logs])})
+        self.assertIn("sandbox terminated, exit 137; `modal app logs mgpu` shows no preemption", r.stderr)
+
 
 def load_mgpu():
     from importlib.machinery import SourceFileLoader
