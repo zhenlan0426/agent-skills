@@ -288,6 +288,15 @@ isolate one run's cost, give it its own `MGPU_APP`. The app itself stays
   Observed once (2026-12-05): an RTX PRO 6000 sandbox was preempted 28 min
   into a run, before its first checkpoint, with a local DNS outage at the
   same moment making `wait` print transport errors first.
+- **GPU hardware fault (2026-12-05):** `gone` said `sandbox terminated, exit
+  143; ... shows no preemption`, but the job was fine: `modal app logs mgpu
+  --since 2h` held `[gpu-health] [CRITICAL] ... Xid ... 154, GPU recovery action
+  changed ... to 0x2 (OS Reboot)` and, 3.5 min later, `Runner terminated
+  (SIGTERM), exit code: 143`. Grep the app log for `gpu-health` before blaming
+  the job; treat a GPU fault like a preemption. Right after it, `up` refused the
+  resume: `recently ended` held the lost session's full worst case on top of a
+  `metered` that the hourly report showed already included it. With the user's
+  OK, `up --no-budget-check` and an attaching driver resumed it.
 - **Transport errors** (stream resets, gRPC hiccups) are retried 5 times with
   backoff inside each command. After that the command exits 1, never 3. A
   driver treats that as "retry", not as a lost machine.
