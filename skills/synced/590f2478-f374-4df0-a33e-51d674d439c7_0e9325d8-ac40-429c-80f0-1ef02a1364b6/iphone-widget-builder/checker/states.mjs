@@ -84,6 +84,11 @@ export async function drawConnectorStates(v) {
   }
   gate.isBare = false;
 }
+const KNOWN_RESULTS = /^(gmail|google|microsoft|outlook|slack|notion|linear|asana)\b/i;
+export function checkDataAsSeen({ runtime: { gate }, input: { code, newLook }, report }) {
+  if (newLook && gate?.calledInLoad.size && !KNOWN_RESULTS.test(gate.name) && !/\bconnector\.call\s*=[^=]/.test(code))
+    report.add("load", "on the iPhone `data` can have another shape than your sample. Add the line of DATA AS SEEN from the rules of --connector");
+}
 const TAP_ROUNDS = 4;
 const dataOf = (state) => JSON.stringify({ ...JSON.parse(state), tapUntil: undefined, tapInput: undefined });
 const WELL_KNOWN = /^(gmail|google|microsoft|outlook|meetings|slack|notion|linear|atlassian|jira|asana|todoist|clickup|monday|airtable|hubspot|shopify|github|sentry|figma|canva|zoom|granola)\b/i;
@@ -92,7 +97,7 @@ export async function drawUnmarkedReads(v) {
   if (!gate || !info.hasLoad || input.pastRounds >= (input.newLook ? TAP_ROUNDS : SOFT_ROUNDS))
     return;
   if (!loadsByTap(input.code)) {
-    if (input.newLook && gate.hasCalledInLoad && !WELL_KNOWN.test(gate.name))
+    if (input.newLook && gate.calledInLoad.size && !WELL_KNOWN.test(gate.name))
       v.report.add("load", "this connector may not mark its tools as read-only, and then the iPhone refuses the widget. Add all of LOAD BY TAP from the rules of --connector");
     return;
   }

@@ -2,7 +2,7 @@ import vm from 'node:vm';
 import { skillFile } from './root.mjs';
 import { isObject, obj, or, own, prefix } from './values.mjs';
 import { decodeNode } from './node.mjs';
-import { namesAWrite, refusal, SITE_RULE } from './host-fetch.mjs';
+import { endOf, isInAMend, namesAWrite, refusal, SITE_RULE } from './host-fetch.mjs';
 import { Gate, callOf, SECOND_WRITE } from './connectors.mjs';
 import { APP } from './limits.mjs';
 
@@ -298,6 +298,7 @@ export class Runtime {
     }
     const why = refusal(url, this.options.hosts);
     if (why) throw why;
+    if (endOf(url)) throw 'this address fails on the phone: ' + endOf(url);
     if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) throw 'the method must be GET, POST, PUT, PATCH or DELETE';
     return url;
   }
@@ -318,7 +319,7 @@ export class Runtime {
   withAddressesCut(text) {
     const address = /(https?:|(?<![\w.-])(([\w-]+\.)+[a-z][\w-]+|\d+(\.\d+){3})\.?([/?#]|(?<!\.m?js):\d))[^\s)"']*/gi;
     const isCode = words => (this.tight ??= this.code.replace(/\s+/g, '')).includes(words.replace(/\(\.\.\.$|(?<=^[\w.-]+:)\d{1,3}[.,;]?$/, ''));
-    return text.replace(address, (url, start) => (start.endsWith(':') ? this.shown(url) : isCode(url) ? url : this.shown('https://' + url)));
+    return text.replace(address, (url, start) => (start.endsWith(':') ? this.shown(url) : isCode(url) || isInAMend(url) ? url : this.shown('https://' + url)));
   }
 
   perform(text, url) {

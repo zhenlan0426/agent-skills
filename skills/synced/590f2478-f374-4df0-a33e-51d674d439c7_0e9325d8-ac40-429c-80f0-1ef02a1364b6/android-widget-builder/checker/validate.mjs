@@ -9,7 +9,7 @@ import { Fault, Report, eachLineOnce } from './fault.mjs';
 import { Validation } from './validation.mjs';
 import { render } from './render.mjs';
 import { checkItems, checkLeftOut, checkReach, fillFromInput, repeatEachAction, walkEachFamily, walkFarther } from './taps.mjs';
-import { drawConnectorStates, drawFedStates, drawFullLists, drawLaterHoursAndDays, drawOffline, drawUnmarkedReads } from './states.mjs';
+import { drawConnectorStates, drawFedStates, drawFullLists, drawLaterHoursAndDays, drawOffline, drawOtherForms } from './states.mjs';
 import { checkHelp } from './help.mjs';
 import { drawHours } from './hours.mjs';
 import { playWeeksOfUse } from './weeks.mjs';
@@ -35,7 +35,7 @@ const PASSES = [
   checkLeftOut,
   drawLaterHoursAndDays,
   drawConnectorStates,
-  drawUnmarkedReads,
+  drawOtherForms,
   drawFullLists,
   drawOffline,
   drawFedStates,

@@ -6,6 +6,7 @@ import { Rounds } from "./rounds.mjs";
 import { ending, parseUpdates } from "./updates.mjs";
 import { PAGE_FILES, hiderOf, page, preview, withBlankShapes, withZeros } from "./page.mjs";
 import { text as textOf } from "./texts.mjs";
+import { validate } from "./validate.mjs";
 import { check } from "./verdict.mjs";
 import { icons, loadProfiles } from "./profiles.mjs";
 import { SCREEN, TYPES } from "./config.mjs";
@@ -49,6 +50,7 @@ Only if you have no tool at all that shows an image: --page --cannot-view.` : ""
   }
   try {
     writeStamp(folder, input.code);
+    await writeReads(folder, input, replies);
   } catch {}
   fs.writeFileSync(file, page(...shown));
   fs.writeFileSync(path.join(folder, "preview.json"), preview(...shown));
@@ -62,6 +64,16 @@ This folder had a page before. If you published it, add the line: "` + UPDATE + 
   if (store.failure)
     console.log("note: " + store.failure);
   return 0;
+}
+async function writeReads(folder, { code, connector, feed }, replies) {
+  if (!isObject(connector) || feed === true)
+    return;
+  const { loadTools = [] } = await validate({ code, hosts: [], connector, replies, design: false, light: true }), file = path.join(folder, "widget.json"), value = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (JSON.stringify(loadTools) === JSON.stringify(value.connector.reads ?? []))
+    return;
+  value.connector.reads = loadTools;
+  fs.writeFileSync(file, JSON.stringify(value, null, 1) + `
+`);
 }
 function dropVerdict(folder) {
   const file = path.join(folder, "widget.json"), old = fs.readFileSync(file, "utf8"), text = withoutVerdict(old);

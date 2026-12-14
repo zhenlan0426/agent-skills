@@ -10,7 +10,7 @@ import { Fault, Report, eachLineOnce } from "./fault.mjs";
 import { Validation } from "./validation.mjs";
 import { render } from "./render.mjs";
 import { checkItems, checkLeftOut, checkReach, repeatEachAction, walkEachFamily, walkFarther } from "./taps.mjs";
-import { checkGoogleResults, drawConnectorStates, drawFedStates, drawLaterHoursAndDays, drawLongLists, drawOffline, drawUnmarkedReads } from "./states.mjs";
+import { checkDataAsSeen, checkGoogleResults, drawConnectorStates, drawFedStates, drawLaterHoursAndDays, drawLongLists, drawOffline, drawUnmarkedReads } from "./states.mjs";
 import { playWeeksOfUse } from "./weeks.mjs";
 import { checkAsks, checkPrivacyText, checkRetries, checkSteadyAddresses, checkUpdates } from "./updates-pass.mjs";
 import { majors } from "./profiles.mjs";
@@ -49,6 +49,7 @@ const PASSES = [
   checkPrivacyText,
   drawLongLists,
   drawUnmarkedReads,
+  checkDataAsSeen,
   addNotes,
   checkSampleUnit,
   checkIcons,
@@ -96,6 +97,8 @@ function faultsOfInput({ code, hosts, location, connector }) {
 async function loadFirst(v) {
   const loaded = await v.load("");
   v.state = v.input.state ?? loaded;
+  if (v.runtime.gate)
+    v.report.loadTools = [...v.runtime.gate.calledInLoad].sort();
 }
 function drawFirst(v) {
   v.first = render(v, v.state, "");

@@ -161,6 +161,8 @@ function readFiles(folder) {
   if (!isObject(input))
     throw new Error("widget.json is not an object");
   delete input.skill;
+  if (isObject(input.connector))
+    delete input.connector.reads;
   if (isObject(input.look))
     delete input.look.verdict;
   const needsCut = withoutVerdict(raw["widget.json"]) !== undefined;

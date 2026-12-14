@@ -100,7 +100,7 @@ export class Gate {
     this.writers = new Set;
     this.isOut = false;
     this.unmarked = null;
-    this.hasCalledInLoad = false;
+    this.calledInLoad = new Set;
     this.isBare = false;
     this.bareMemo = new Map;
     this.isBareKnown = undefined;
@@ -153,7 +153,7 @@ export class Gate {
       throw refusalOf("connector: " + name + " changes things, so it runs only in an action, after a tap. (It counts so here because replies.json has no result of it. If it only reads: " + (ASKS_FIRST ? "FIRST ASK THE PERSON, step 1 of the rules below, also for a widget that the person already has. Then get a sample of its result, steps 2 to 4" : "get a sample of its result, steps 1 to 3 of the rules below") + ")");
     }
     if (run === "load")
-      this.hasCalledInLoad = true;
+      this.calledInLoad.add(name);
     if ((this.count += 1) > Gate.callsInOneRun)
       throw refusalOf("connector: at most " + Gate.callsInOneRun + " calls in one run");
     if (this.isGoogle && isRead && own(GOOGLE_LISTS, name) && !value.pageToken && !this.lists.includes(key))
