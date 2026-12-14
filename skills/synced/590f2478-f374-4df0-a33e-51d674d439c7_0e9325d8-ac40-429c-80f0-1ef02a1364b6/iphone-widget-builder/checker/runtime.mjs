@@ -6,6 +6,7 @@ import { decodeNode } from "./node.mjs";
 import { LIMITED, NO_WRITE, isOverride, refusal, siteLimit } from "./host-fetch.mjs";
 import { Gate } from "./connectors.mjs";
 import { askedFor } from "./long-lists.mjs";
+import { goneSource } from "./sources.mjs";
 import { SWIFT } from "./swift.mjs";
 const PRELUDE = skillFile("checker/prelude.js");
 export const lettersOf = (text) => text.replace(/\\u[\da-f]{4}|\\[nrt]|\P{L}/giu, "");
@@ -300,7 +301,7 @@ export class Runtime {
         reply = all[key];
     }
     if (reply === undefined) {
-      throw "no reply on file. check.mjs has no network. If the address holds a secret, a name with a private fact or a company fact that is not public, do not get it: change the code. If the request changes something, do not get it and write no reply" + (this.sendsShortReads ? ". " + NO_WRITE + ". For a read with no such fact," : ': it needs POST, PUT, DELETE or `headers: {"X-Verb": "POST"}`. Else') + ' get this address with curl and save what comes in replies.json, beside widget.js, as {"the address": the reply}. If it redirects to another host (curl -i shows it), ' + (this.sendsShortReads ? 'fetch the new address and put its host into "hosts": ' + LIMITED + "the iPhone follows no redirect to another host" : 'put both into "hosts": the iPhone follows a redirect only to a listed host');
+      throw "no reply on file. check.mjs has no network. If the address holds a secret, a name with a private fact or a company fact that is not public, do not get it: change the code. If the request changes something, do not get it and write no reply" + (this.sendsShortReads ? ". " + NO_WRITE + ". For a read with no such fact," : ': it needs POST, PUT, DELETE or `headers: {"X-Verb": "POST"}`. Else') + ' get this address with curl and save what comes in replies.json, beside widget.js, as {"the address": the reply}. If curl cannot reach the host, read texts/sites.md beside check.mjs. If it redirects to another host (curl -i shows it), ' + (this.sendsShortReads ? 'fetch the new address and put its host into "hosts": ' + LIMITED + "the iPhone follows no redirect to another host" : 'put both into "hosts": the iPhone follows a redirect only to a listed host');
     }
     if (url.searchParams.get("temperature_unit") === "fahrenheit" && isCelsius(reply))
       this.celsiusFor ??= text;
@@ -397,6 +398,9 @@ export class Runtime {
         const limit = this.sendsShortReads && siteLimit(url, { method, headers, body, isMarked });
         if (limit)
           throw limit;
+        const gone = goneSource(address);
+        if (gone)
+          throw gone;
         if (isMarked && !isInAction)
           throw "a GET with a header such as X-Verb works only in an action, after a tap";
         if (++this.fetches > SWIFT.Limits.fetchesPerRun)
