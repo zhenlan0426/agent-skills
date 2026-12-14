@@ -123,6 +123,41 @@ export async function drawConnectorStates(v) {
   gate.findsNothing = null;
 }
 
+const MARKS_READS = /^(gmail|google |microsoft 365|notion|slack|linear|todoist|hubspot|atlassian|clickup|trello|airtable|sentry|monday)/i;
+
+export async function drawUnmarkedReads(v) {
+  const { gate, info } = v.runtime;
+  if (!v.input.connector || !info.hasLoad || v.hasFaults || MARKS_READS.test(gate.name) || !gate.reads.size) return;
+  const label = ' when the server of ' + gate.name + ' does not mark its reads',
+    kept = { writes: gate.writes, writers: new Set(gate.writers), armed: gate.armed },
+    said = { wrongValues: new Set(v.runtime.wrongValues), failedFetches: [...v.runtime.failedFetches], console: [...v.runtime.console], storage: new Map(v.runtime.storage), readAfter: v.runtime.readAfter },
+    holds = v.input.design === true && v.input.holdsMarks !== false;
+  let fault;
+  Object.assign(gate, { isUnmarked: true, byTap: new Set(), refused: new Set() });
+  try {
+    const state = await v.runLoad(),
+      taps = new Map();
+    for (const family of v.families)
+      walk(v.timeline(state, family)[0].tree, node => {
+        const tap = tapOf(node, v.actions);
+        if (tap && !tap.isOff && tap.action !== v.input.textInput?.action) taps.set(tap.action + tap.shown, { ...tap, family });
+      });
+    for (const { action, args, family } of [...taps.values()].slice(0, 6)) for (let after = state, tap = 0; tap < 8; tap++) after = await v.runAction(action, args, after, family);
+    const [first] = gate.refused;
+    if (first && ![...gate.refused].some(tool => gate.byTap.has(tool))) fault = 'no control gets to call ' + first;
+    else if (holds) render(v, state, label);
+  } catch (error) {
+    fault = error.message;
+  }
+  fault ??= [...v.runtime.wrongValues].find(line => !said.wrongValues.has(line));
+  Object.assign(v.runtime, said);
+  Object.assign(gate, kept, { isUnmarked: false, byTap: undefined });
+  if (!fault) return;
+  const text = fault + '. You cannot see if it does, and the phone then installs no such widget. Follow NO MARK in the rules of --connector';
+  if (holds) v.report.add('load', text, { state: label });
+  else v.report.notes.push('If the phone refused this widget at load(): it fails' + label + ' (' + fault + '). Follow NO MARK in the rules of --connector');
+}
+
 export async function drawFullLists(v) {
   const { code, connector, replies, feed, data, light, textInput } = v.input;
   if (!connector || !v.runtime.info.hasLoad || light || v.hasFaults) return;

@@ -9,7 +9,7 @@ import { Fault, Report, eachLineOnce } from './fault.mjs';
 import { Validation } from './validation.mjs';
 import { render } from './render.mjs';
 import { checkItems, checkLeftOut, checkReach, fillFromInput, repeatEachAction, walkEachFamily, walkFarther } from './taps.mjs';
-import { drawConnectorStates, drawFedStates, drawFullLists, drawLaterHoursAndDays, drawOffline } from './states.mjs';
+import { drawConnectorStates, drawFedStates, drawFullLists, drawLaterHoursAndDays, drawOffline, drawUnmarkedReads } from './states.mjs';
 import { checkHelp } from './help.mjs';
 import { drawHours } from './hours.mjs';
 import { playWeeksOfUse } from './weeks.mjs';
@@ -35,6 +35,7 @@ const PASSES = [
   checkLeftOut,
   drawLaterHoursAndDays,
   drawConnectorStates,
+  drawUnmarkedReads,
   drawFullLists,
   drawOffline,
   drawFedStates,
@@ -153,6 +154,8 @@ function gatherFaults(v) {
   const { report, runtime } = v;
   report.faults.push(...v.defects.map(d => d.fault));
   for (const line of runtime.wrongValues) report.add('render', line, { head: 'value' });
+  if (runtime.gate?.unsampled && !report.faults.some(fault => fault.kind === 'load'))
+    report.add('load', 'load() calls ' + runtime.gate.unsampled + ', and replies.json has no result of it. If it only reads, get a sample by the rules of --connector. If it changes things, call it only in an action');
   const typed = v.input.textInput?.action,
     writers = new Set([...(runtime.gate?.writers ?? [])].filter(tap => JSON.parse(tap)[0] !== typed)),
     writes = (v.input.design && writers.size ? [...v.measured.values()] : []).flatMap(({ family, tree, layout }) => unnamedWrites(tree, layout, writers, family, v.input.code).map(line => ({ ...line, family })));

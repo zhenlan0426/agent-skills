@@ -174,6 +174,7 @@ export class Gate {
     this.writes = 0;
     this.writers = new Set();
     this.isOut = false;
+    this.isUnmarked = false;
     this.isBare = false;
     this.bareMemo = new Map();
     this.isFull = false;
@@ -209,6 +210,9 @@ export class Gate {
     if (this.run === 'action' && !this.hasUsedTap) this.armed = null;
     this.run = null;
   }
+  isRead(name) {
+    return this.reads.has(name) && !this.isUnmarked;
+  }
   call(name, text, run = this.run) {
     if (!this.tools.includes(name))
       throw refusalOf('connector: ' + oneLine(name, 64) + " is not in this widget's list of " + this.name + ' tools');
@@ -219,9 +223,14 @@ export class Gate {
     if (Buffer.byteLength(text) > Gate.inputLimit || !isObject(value))
       throw refusalOf('connector: the input of ' + name + ' must be an object of at most 16 KB');
     const key = name + ' ' + jsonText(value),
-      isRead = this.reads.has(name);
+      isRead = this.isRead(name);
     if (!run) throw refusalOf('connector: call it in load() or in an action, and await it');
+    if (this.isUnmarked && run !== 'action') {
+      this.refused.add(name);
+      throw refusalOf('connector: ' + name + ' changes things, so it runs only in an action, after a tap');
+    }
     if (!isRead && run !== 'action') {
+      this.unsampled ??= name;
       throw refusalOf(
         'connector: ' +
           name +
@@ -251,6 +260,7 @@ export class Gate {
         if (this.armed) throw refusalOf('this needs a second tap', 'tap');
       }
       this.writes++;
+      this.byTap?.add(name);
       return { text: '', body: '' };
     }
     if (this.isOut) throw refusalOf('Open Claude, then try again.');

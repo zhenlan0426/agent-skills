@@ -1,5 +1,5 @@
 {
-  "lastUpdated": 1797269086945,
+  "lastUpdated": 1797279064981,
   "skills": [
     {
       "skillId": "import-memory",
@@ -107,14 +107,14 @@
       "name": "android-widget-builder",
       "description": "Makes, changes or fixes a Home Screen widget for the Claude app on Android. On Android (a tool, loaded or deferred, has alarm_create_v0 in its name) \"make me a widget\" means this. ALWAYS load it there before any other skill, tool or question, never iphone-widget-builder, artifact-design or show_widget, for any \"widget\", \"native widget\" or \"Home Screen widget\": a new one, whatever it shows (their Gmail, a checklist, a countdown, a scoreboard, a clock, a game), or one that they have (\"my water widget\"), also if memory, preferences or its type name an iPhone. There it is no web page and no ordinary artifact, unless they say so. Elsewhere only if their message or the artifact's type names Android. Never on an iPhone (the mobile app with no such tool). Not if their message asks for an iPhone widget, and not for app code, a mockup, another app's or product's widget or a question about widgets. Load it alone, before any web search.",
       "source": "anthropic-example",
-      "updatedAt": "2026-12-14T17:00:18.607779Z"
+      "updatedAt": "2026-12-14T20:00:26.702516Z"
     },
     {
       "skillId": "iphone-widget-builder",
       "name": "iphone-widget-builder",
       "description": "Makes, changes or fixes a Home Screen widget for the Claude app on iPhone or iPad. Use it for an iPhone, iPad or iOS widget that the person wants for themselves, and for a change of a Claude widget that they have, also by a comment on its artifact. For any other \"widget\", look at their device first. iPhone (a tool, loaded or deferred, has claude-device__reminder_create in its name; or the system prompt says \"The person is using the Claude mobile app\" or \"Client: mobile app\", and no tool has alarm_create_v0 in its name): \"widget\", \"native widget\" or \"Home Screen widget\" means this, whatever it shows (their Gmail, a checklist, a clock, a game). It is no web page and no ordinary artifact, unless they say so. Android (a tool has alarm_create_v0 in its name): none of the 3 means this. Web or computer (none of these signs): \"Home Screen widget\" does, \"widget\" and \"native widget\" do not. Not for app code, a mockup, a widget inside another product or a question about widgets. Load it alone, before any web search.",
       "source": "anthropic-example",
-      "updatedAt": "2026-12-14T17:00:18.607779Z"
+      "updatedAt": "2026-12-14T20:00:26.702516Z"
     }
   ]
 }

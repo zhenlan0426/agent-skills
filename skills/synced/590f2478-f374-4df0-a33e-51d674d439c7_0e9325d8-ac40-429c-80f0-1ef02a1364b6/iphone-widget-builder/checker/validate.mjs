@@ -10,7 +10,7 @@ import { Fault, Report, eachLineOnce } from "./fault.mjs";
 import { Validation } from "./validation.mjs";
 import { render } from "./render.mjs";
 import { checkItems, checkLeftOut, checkReach, repeatEachAction, walkEachFamily, walkFarther } from "./taps.mjs";
-import { checkGoogleResults, drawConnectorStates, drawFedStates, drawLaterHoursAndDays, drawLongLists, drawOffline } from "./states.mjs";
+import { checkGoogleResults, drawConnectorStates, drawFedStates, drawLaterHoursAndDays, drawLongLists, drawOffline, drawUnmarkedReads } from "./states.mjs";
 import { playWeeksOfUse } from "./weeks.mjs";
 import { checkAsks, checkPrivacyText, checkRetries, checkSteadyAddresses, checkUpdates } from "./updates-pass.mjs";
 import { majors } from "./profiles.mjs";
@@ -48,6 +48,7 @@ const PASSES = [
   playWeeksOfUse,
   checkPrivacyText,
   drawLongLists,
+  drawUnmarkedReads,
   addNotes,
   checkSampleUnit,
   checkIcons,

@@ -1,3 +1,4 @@
+import { loadsByTap } from "./connectors.mjs";
 import { SWIFT } from "./swift.mjs";
 import { chars, dateOf, intervalOf, isObject } from "./values.mjs";
 import { oneLine, unquoted } from "./connectors.mjs";
@@ -220,6 +221,7 @@ export function ending(input, rows) {
     uses.length && "- **Access:** it uses " + uses.join(" and ") + ", only after your yes. Tap Allow if its card shows it.",
     '- **Add it:** add "Widgets" from Claude to your Home Screen, then choose this widget (touch and hold it, Edit Widget). If Claude has no "Widgets" there, update the Claude app (it needs iOS 26.4 or later).',
     fresh && "- **Updates:** " + fresh,
+    hasConnector && loadsByTap(code) && '- **If it shows "Load":** it updates only when you tap, up to 2 times. For automatic updates, ask the maker of the connector to mark its tools as read-only, then tell me.',
     exact && "- **Location:** " + exact,
     counted.length && "- **Usage:** " + counted.join(" and ") + (counted.length > 1 ? " count" : " counts") + " toward your plan, then your usage credits if they're on.",
     task && '- **To stop the task:** ask me, or delete it under "Scheduled" in Claude. Until then it runs and counts toward your plan, also if you remove the widget from the Home Screen or do not open the app.',

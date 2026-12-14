@@ -472,7 +472,7 @@ export class Runtime {
         return failed(refusal.message, refusal.no);
       }
       try {
-        if (!this.gate.reads.has(tool)) this.wrote();
+        if (!this.gate.isRead(tool)) this.wrote();
       } catch (reason) {
         this.fail('connector.call(' + tool + '): ' + reason + ' (a tool with no result in replies.json counts as a write)');
         return failed(reason);

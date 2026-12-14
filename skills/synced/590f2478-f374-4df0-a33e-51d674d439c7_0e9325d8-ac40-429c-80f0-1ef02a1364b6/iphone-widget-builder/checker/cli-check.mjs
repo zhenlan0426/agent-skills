@@ -69,6 +69,7 @@ Next: mend this line and run again.`);
     mayBeDataOnly,
     keepsFrame: counts && keepsFrame(folder),
     newLook: newLook(folder),
+    pastRounds: new Rounds(folder, counts).past().rounds,
     weeks: true,
     profiles: recorded.profiles,
     pictures: !argv.includes("--no-pictures") && { schemes: ["light", "dark"], art, widthOf }

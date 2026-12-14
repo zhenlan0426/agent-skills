@@ -34,6 +34,7 @@ export async function runChecks(argv, folder, { input, replies, raw }) {
   const art = icons();
   const others = Object.keys(CELLS).flatMap(key => (key !== 'usual' ? [[key]] : /fontScale/.test(input.code) ? [[key, 1.5]] : []));
   const widthOf = freeFontWidths();
+  const before = new Rounds(folder, counts).past();
   const report = await check(input, {
     others,
     replies,
@@ -41,6 +42,7 @@ export async function runChecks(argv, folder, { input, replies, raw }) {
     needsUpdates: counts,
     holdsWords: isNew,
     keepsLook: isChange,
+    holdsMarks: isNew && before.rounds - (before.print === printOf(input, replies) ? 1 : 0) < 5,
     isNamed,
     weeks: true,
     otherHours: true,
