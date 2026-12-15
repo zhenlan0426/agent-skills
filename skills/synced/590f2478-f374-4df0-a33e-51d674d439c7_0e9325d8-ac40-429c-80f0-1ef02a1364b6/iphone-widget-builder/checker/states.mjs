@@ -2,10 +2,10 @@ import { DAY } from "./dates.mjs";
 import { GOOGLE_LISTS, loadsByTap } from "./connectors.mjs";
 import { DAYS, SOFT_ROUNDS } from "./limits.mjs";
 import { laterDays } from "./words.mjs";
-import { cronOf, emptied } from "./updates.mjs";
+import { DATA_LIMIT, cronOf, emptied } from "./updates.mjs";
 import { render } from "./render.mjs";
 import { Runtime } from "./runtime.mjs";
-import { LongLists } from "./long-lists.mjs";
+import { LongLists, repeated } from "./long-lists.mjs";
 import { lint, rows, walk } from "./node.mjs";
 import { MAX_NODES, MAX_ROWS } from "./kinds.mjs";
 export async function drawLaterHoursAndDays(v) {
@@ -282,6 +282,19 @@ export async function drawFedStates(v) {
   }
   if (!routine)
     return storage.set("data", data);
+  const growing = Object.entries(routine.most ?? {}).filter(([key, n]) => Array.isArray(value[key]) && value[key].length && value[key].length < n);
+  if (growing.length) {
+    const label = ' with as many items as "most" allows', lists = growing.map(([key, n]) => [key, repeated(value[key], n)]);
+    let full = data;
+    for (let more = 1;lists.some(([key, list]) => value[key].length + more <= list.length); more++) {
+      const text = JSON.stringify({ ...value, ...Object.fromEntries(lists.map(([key, list]) => [key, list.slice(0, value[key].length + more)])) });
+      if (Buffer.byteLength(text) > DATA_LIMIT)
+        break;
+      full = text;
+    }
+    storage.set("data", full);
+    render(v, await v.load(label), label);
+  }
   v.frozen = Date.now();
   storage.set("data", data);
   v.moveClock((2 * gap + 60) * 60000);

@@ -1,9 +1,9 @@
 // EXAMPLE, level 2. Build: a summary that a scheduled task of the person writes. The request: "each morning give me a summary of my unread mail, the things that matter most. as a widget"
 // Level 2, motif: an envelope holds the count, chips number the points. Learn: data.json, its age, a run that found nothing.
 // THE TOOL'S NAME AND ITS INPUT IN task.txt ARE MADE UP. Take yours from the real call in the chat. The keys of data.json are yours to choose, but for "at". Do not copy the minute in "cron": draw yours by chance, as ROUTINE says.
-// widget.json: "feed": true, "connector": null, "updates": [{"kind": "routine", "origin": "asked", "words": "each morning", "cron": "CRON_TZ=America/Los_Angeles 38 6 * * *", "when": "every morning at about 7", "reads": ["Gmail"]}]
+// widget.json: "feed": true, "connector": null, "updates": [{"kind": "routine", "origin": "asked", "words": "each morning", "cron": "CRON_TZ=America/Los_Angeles 38 6 * * *", "when": "every morning at about 7", "reads": ["Gmail"], "most": {"points": 5}}]
 // task.txt: Read the unread mails of the last 24 hours in the inbox with Gmail's search_threads (query: is:unread in:inbox newer_than:1d, 30 at the most). Pick the 5 at the most that need the person to act or to know today. Leave out newsletters, receipts and notices. headline: the morning in 6 words or less. For each pick, title: what it is about, in the person's language, and note: who wrote, and what they want. With no such mail: headline All quiet, and no points.
-// data.json, published as the 4th file, as FULL as the widget has room for, since its lengths are the runs' limits: {"at": "2026-11-15T14:52:07Z", "headline": "...", "points": [{"title": "...", "note": "..."}, ... 5 in all]}
+// data.json, published as the 4th file, with texts as long as the widget has room for, since their lengths are the runs' limits: {"at": "2026-11-15T14:52:07Z", "headline": "...", "points": [{"title": "...", "note": "..."}, ... up to 5]}
 // look: {"idea":"What in my mail needs me today","hero":"A mint envelope with the count","verdict":"the run's own headline / All quiet","archetype":"headline","palette":"indigo, white ink, mint","type":"system"}
 // from parts.js, as it is
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" };

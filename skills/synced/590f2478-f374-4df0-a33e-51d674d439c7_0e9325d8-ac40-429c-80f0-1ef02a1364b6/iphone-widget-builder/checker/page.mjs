@@ -1,4 +1,5 @@
 import { skillFile } from "./root.mjs";
+import { WALLPAPER } from "./sizes.mjs";
 import { chars } from "./values.mjs";
 const SIZES = { small: "Small", medium: "Medium", large: "Large", extraLarge: "Extra large (iOS 27 or later)" };
 export const PAGE_FILES = ["index.html", "preview.json"];
@@ -9,10 +10,10 @@ export function page(name, pictures = [], code) {
     "<!doctype html>",
     '<html lang="en">',
     "<!-- check.mjs of the skill iphone-widget-builder writes this page from widget.js. To change the widget, also for a comment on this page, use that skill. An edit of this page changes nothing on the iPhone. -->",
-    '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + plain(name) + "</title><style>:root { color-scheme: light dark; background: Canvas; color: CanvasText } figure { margin: 1.5em 0 } figcaption { font-size: 15px; margin-bottom: .4em } " + "svg { display: block; max-width: 100%; height: auto; filter: drop-shadow(0 1px 3px #0005) }</style></head>",
+    '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + plain(name) + "</title><style>:root { color-scheme: light dark; background: Canvas; color: CanvasText } figure { margin: 1.5em 0 } figcaption { font-size: 15px; margin-bottom: .4em } " + "figure > svg { display: block; max-width: 100%; height: auto; filter: drop-shadow(0 1px 3px #0005) }</style></head>",
     '<body style="font: 17px system-ui, sans-serif; margin: 2em auto; padding: 0 1em; max-width: 34em">',
     "<h1>" + plain(name) + "</h1>",
-    ...inOrder(pictures).map((p, i) => "<figure><figcaption>" + SIZES[p.family] + "</figcaption>" + inline(p.svg, i, own) + "</figure>"),
+    ...figures(pictures, own).map((p) => "<figure><figcaption>" + p.caption + "</figcaption>" + p.svg + "</figure>"),
     '<p>Beta. This Home Screen widget works in the Claude app on its owner’s iPhone or iPad (iOS or iPadOS 26.4 or later). Its code is in <a href="widget.js">widget.js</a>.' + (pictures.length ? " " + noteOf(own) : "") + "</p>",
     "</body>",
     "</html>"
@@ -25,10 +26,11 @@ export function preview(name, pictures = [], code) {
     v: 1,
     name,
     note: pictures.length ? noteOf(own) : "",
-    pictures: inOrder(pictures).map((p, i) => {
-      const svg = inline(p.svg, i, own).replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" '), [, width, height] = /width="([\d.]+)" height="([\d.]+)"/.exec(svg);
+    pictures: figures(pictures, own).map((p) => {
+      const svg = p.svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" '), [, width, height] = /width="([\d.]+)" height="([\d.]+)"/.exec(svg);
       return {
-        caption: SIZES[p.family],
+        caption: p.caption,
+        last: p.last,
         width: Number(width),
         height: Number(height),
         src: "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64"),
@@ -39,6 +41,34 @@ export function preview(name, pictures = [], code) {
 }
 const unescaped = (text) => text.replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&");
 const inOrder = (pictures) => Object.keys(SIZES).flatMap((family) => pictures.filter((p) => p.family === family));
+const figures = (pictures, own) => [
+  ...inOrder(pictures).map((p, i) => ({ caption: SIZES[p.family], svg: inline(p.svg, i, own) })),
+  ...lockScreen(pictures, own),
+  ...control(pictures, own)
+];
+const LOCK_PLACES = {
+  inline: ['x="54" y="16"', "Top line", 'x="171" y="56"'],
+  rectangular: ['x="60" y="154"', "Rectangle", 'x="134" y="232"'],
+  circular: ['x="224" y="154"', "Circle", 'x="253" y="232"']
+};
+const faintText = (text, attributes) => "<text " + attributes + ' fill="#fff" text-anchor="middle" font-family="system-ui, sans-serif"><tspan>' + text + "</tspan></text>";
+function lockScreen(pictures, own) {
+  const parts = Object.entries(LOCK_PLACES).flatMap(([family, [place, name, under]]) => pictures.filter((p) => p.family === family).map((p) => inline(p.svg, family, own).replace("<svg ", "<svg " + place + " ") + faintText(name, under + ' opacity=".7" font-size="13"')));
+  if (!parts.length)
+    return [];
+  const svg = [
+    '<svg width="342" height="250" viewBox="0 0 342 250"><rect width="342" height="250" rx="28" fill="' + WALLPAPER + '"/>',
+    faintText("9:41", 'x="171" y="138" opacity=".3" font-size="92" font-weight="600"'),
+    ...parts,
+    "</svg>"
+  ].join("");
+  return [{ caption: "Lock Screen", svg, last: true }];
+}
+const CONTROL_PLACES = { "Control Center": 268, "Lock Screen button": 426, "Action button": 584 };
+function control(pictures, own) {
+  const names = Object.entries(CONTROL_PLACES).map(([name, y]) => faintText(name, 'x="171" y="' + y + '" opacity=".7" font-size="13"'));
+  return pictures.filter((p) => p.family === "control").map((p) => ({ caption: "Control", svg: inline(p.svg, "control", own).replace(/<\/svg>\s*$/, names.join("") + "</svg>"), last: true }));
+}
 const noteOf = (own) => own === undefined ? "The pictures show sample values." : "The pictures hide the words and numbers of its data.";
 function inline(svg, i, own) {
   return svg.replace(/^<svg [^>]* viewBox="0 0 ([\d.]+) ([\d.]+)">/, '<svg width="$1" height="$2" viewBox="0 0 $1 $2">').replace(/ id="|="url\(#/g, (start) => start + "p" + i + "_").replace(/font-family='(Inter|Nunito|Georgia|"DejaVu Sans Mono")/g, (all, first) => "font-family='" + DEVICE_FONTS[first] + ", " + first).replace(/>([^<]+)(<\/(?:text|title)>)/g, (all, text, end) => own === undefined ? all : ">" + (end === "</title>" && zeroOf(text) || plain(blank(unescaped(text), own))) + end).replace(/ x="([-\d.]+)"( y="[-\d.]+") textLength="([\d.]+)" lengthAdjust="\w+"(?=[^>]*>\u2022{1,2}<)/g, (all, x, y, width) => own === undefined ? all : ' x="' + Math.round(Number(x) + width / 2 - 0.25) + '"' + y + ' text-anchor="middle"');

@@ -16,6 +16,24 @@ export function askedFor(pairs, asked = { most: 1 / 0, named: new Set }) {
   }
   return asked;
 }
+const idsOf = (rows) => Object.keys(rows.find(isObject) ?? {}).filter((key) => ID.test(key) && new Set(rows.map((row) => row?.[key])).size === rows.length);
+export function repeated(rows, n) {
+  const all = Array.from({ length: n }, (_, i) => structuredClone(rows[i % rows.length]));
+  for (const key of idsOf(rows)) {
+    const taken = new Set(rows.map((row) => String(row?.[key])));
+    for (const row of all.slice(rows.length)) {
+      const type = typeof row?.[key];
+      if (type !== "number" && type !== "string" || row[key] === "")
+        continue;
+      let id = String(row[key]);
+      for (let mark = 1;taken.has(id); mark++)
+        id = String(row[key]).slice(0, -String(mark).length) + mark;
+      taken.add(id);
+      row[key] = type === "number" ? Number(id) : id;
+    }
+  }
+  return all;
+}
 
 export class LongLists {
   ends = new Map;
@@ -49,7 +67,7 @@ export class LongLists {
       return value;
     if (Array.isArray(value[0]))
       return long(value, 1);
-    const ids = Object.keys(value.find(isObject) ?? {}).filter((key) => ID.test(key) && new Set(value.map((row) => row?.[key])).size === value.length);
+    const ids = idsOf(value);
     return long(value, 0, (row, round) => this.copy(row, ids, String(900 + round)));
   }
   copy(row, ids, mark) {

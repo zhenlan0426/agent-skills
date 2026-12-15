@@ -191,24 +191,24 @@ export class Gate {
     if (this.isBare) {
       const isKnown = this.isMicrosoft && /^outlook_(email|calendar)_search$/.test(name);
       this.isBareKnown = isKnown && this.isBareKnown !== false;
-      const reply = connectorReply(this.sent(name, isKnown ? [] : bared(sample)), name);
+      const reply = connectorReply(this.sent(name, value, isKnown ? [] : bared(sample)), name);
       memo.set(key, reply);
       return reply;
     }
-    const sent = this.sent(name, sample);
+    const sent = this.sent(name, value, sample);
     if (Buffer.byteLength(JSON.stringify(sent)) > Gate.resultLimit)
       throw refusalOf("connector: the result of " + name + " is over 256 KB. Ask for fewer items or fields");
     const reply = connectorReply(sent, name);
     memo.set(key, reply);
     return reply;
   }
-  sent(tool, sample) {
-    const isSplit = this.isMicrosoft && BLOCK_PER_ITEM.has(tool) && Array.isArray(sample);
+  sent(tool, input, sample) {
+    const isSplit = this.isMicrosoft && Array.isArray(sample) && (tool === "read_resource" ? /^teams:.*\/messages\/?$|^mail:\/+folders\/?$/.test(input.uri) || typeof sample[0] === "string" : BLOCK_PER_ITEM.has(tool));
     return isSplit ? { content: sample.flatMap((item) => asSent(item).content) } : asSent(sample);
   }
   longReply(name, key, value) {
     const size = (sample) => Buffer.byteLength(JSON.stringify(asSent(sample))), ofTool = [...this.samples].filter(([known]) => known.split(" ")[0] === name).map(([, sample]) => sample), sample = this.samples.get(this.long.asOnFile(key)) ?? this.samples.get(name) ?? ofTool.sort((a, b) => size(b) - size(a))[0], long = (part) => this.long.of(part, askedFor(Object.entries(value)), Math.floor(0.8 * Gate.resultLimit / size(sample)));
     const isWrapped = isObject(sample) && ["__error", "__text", "__data"].some((part) => own(sample, part) !== undefined);
-    return connectorReply(this.sent(name, isWrapped ? Object.fromEntries(Object.entries(sample).map(([k, part]) => [k, long(part)])) : long(sample)), name);
+    return connectorReply(this.sent(name, value, isWrapped ? Object.fromEntries(Object.entries(sample).map(([k, part]) => [k, long(part)])) : long(sample)), name);
   }
 }

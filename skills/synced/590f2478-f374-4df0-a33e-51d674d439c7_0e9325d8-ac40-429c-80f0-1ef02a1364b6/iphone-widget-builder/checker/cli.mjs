@@ -213,7 +213,7 @@ function printRoutine(argv, folder, { input, replies }) {
   const { perDay } = cronOf(row.cron);
   if (perDay > 1)
     console.log("This task has " + perDay + " runs a day. If the person has not yet said yes to what that costs, ask first (HOW OFTEN in the rules). For a task that already runs so often, ask nothing.");
-  console.log(`For a new widget: call create_trigger with these 4 fields as they are, and the other fields as the rules say (check.mjs --updates prints them, under AFTER THE PUBLISH). To change a widget: follow TO CHANGE there, which says when to ask the person first.
+  console.log(`For a new widget: call create_trigger with these 4 fields as they are, and the other fields as the rules say (check.mjs --updates prints them, under AFTER THE PUBLISH). To change a widget: follow TO CHANGE there, which says when to ask the person first. A "most" that you added or raised for their message is a change of the shape.
 ` + JSON.stringify(routineArgs(input, row, task, url, value), null, 1) + `
 Once the task is there, this list takes the place of the list from --page (keep its Note). ` + ending(input, parsed.rows));
   return 0;

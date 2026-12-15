@@ -95,6 +95,13 @@ export async function check(input, options = {}) {
     const keys = writer === "routine" && options.needsUpdates ? keysProblem(value) : undefined;
     if (keys)
       return hard("updates", [keys], { id: writer });
+    if (writer === "routine" && options.needsUpdates && options.holdsWords !== false && !options.hasStamp) {
+      const task = updates.find((row) => row.kind === "routine"), lists = Object.keys(value).filter((key) => Array.isArray(value[key]));
+      if (task && Object.keys(task.most ?? {}).sort().join() !== lists.sort().join())
+        return hard("updates", [
+          'the routine row needs "most": {' + lists.map((key) => '"' + key + '": <number>').join(", ") + "}, with 1 key for each top-level list of data.json and no other. The number is the most items that load() keeps. Without it no run writes more items than today"
+        ], { id: writer });
+    }
     fresh = JSON.stringify({ ...value, at: now });
   }
   const design = options.design !== false;

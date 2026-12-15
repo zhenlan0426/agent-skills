@@ -24,13 +24,13 @@ export function sheetsOf(pictures, lettersOf) {
     const head = /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="(\d+(?:\.\d+)?)" height="(\d+(?:\.\d+)?)" viewBox="([\d. ]+)">/.exec(p.svg);
     return {
       ...p,
-      w: Math.ceil(head[1]),
+      w: Math.max(Math.ceil(head[1]), 340),
       h: Math.ceil(head[2]),
       open: ' width="' + head[1] + '" height="' + head[2] + '" viewBox="' + head[3] + '">',
       body: p.svg.slice(head[0].length).replace(/ id="|="url\(#/g, (start) => start + "p" + i + "_")
     };
   });
-  const groupOf = (p) => p.isSmallest ? 2 : p.later ? 1 : p.scheme === "dark" ? 3 : 0, isLow = (p) => p.family === "small" || p.family === "medium";
+  const groupOf = (p) => p.family === "control" ? 3 : p.isSmallest ? 2 : p.later ? 1 : p.scheme === "dark" ? 3 : 0, isLow = (p) => p.family === "small" || p.family === "medium";
   for (const group of [0, 1, 2, 3]) {
     const rows = [];
     for (const low of [true, false]) {

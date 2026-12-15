@@ -121,7 +121,7 @@ async function picturesOf(input, replies, hidesData) {
       design: false,
       holdsWords: false,
       light: true,
-      pictures: { schemes: ["light"], art: hidesData ? withZeros(icons()) : icons(), hide: hidesData ? hiderOf(code) : undefined }
+      pictures: { schemes: ["light"], isForPage: true, art: hidesData ? withZeros(icons()) : icons(), hide: hidesData ? hiderOf(code) : undefined }
     });
     const first = pictures.filter((p) => !p.later);
     return first.reduce((size, p) => size + p.svg.length, 0) > 2000000 ? [] : first;

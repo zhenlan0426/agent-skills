@@ -1,5 +1,5 @@
 {
-  "lastUpdated": 1797286032977,
+  "lastUpdated": 1797304295008,
   "skills": [
     {
       "skillId": "import-memory",
@@ -112,9 +112,9 @@
     {
       "skillId": "iphone-widget-builder",
       "name": "iphone-widget-builder",
-      "description": "Makes, changes or fixes a Home Screen widget for the Claude app on iPhone or iPad. Use it for an iPhone, iPad or iOS widget that the person wants for themselves, and for a change of a Claude widget that they have, also by a comment on its artifact. For any other \"widget\", look at their device first. iPhone (a tool, loaded or deferred, has claude-device__reminder_create in its name; or the system prompt says \"The person is using the Claude mobile app\" or \"Client: mobile app\", and no tool has alarm_create_v0 in its name): \"widget\", \"native widget\" or \"Home Screen widget\" means this, whatever it shows (their Gmail, a checklist, a clock, a game). It is no web page and no ordinary artifact, unless they say so. Android (a tool has alarm_create_v0 in its name): none of the 3 means this. Web or computer (none of these signs): \"Home Screen widget\" does, \"widget\" and \"native widget\" do not. Not for app code, a mockup, a widget inside another product or a question about widgets. Load it alone, before any web search.",
+      "description": "Makes, changes or fixes a Home and Lock Screen widget for the Claude app on iPhone or iPad. Use it for an iPhone, iPad or iOS widget for their own use, and to change their Claude widget, also by a comment on its artifact. Else go by device. iPhone (a tool, loaded or deferred, has claude-device__reminder_create in its name; or the system prompt says \"The person is using the Claude mobile app\" or \"Client: mobile app\", and no tool has alarm_create_v0 in its name): any \"widget\", a Control Center or Action button, or live info on the Home or Lock Screen, by the clock, in StandBy, Today View or a Smart Stack, means this, whatever it shows (Gmail, a game). It is no web page or ordinary artifact unless they say so. Android (a tool has alarm_create_v0 in its name): none does. Web or computer (no such sign): \"Home Screen widget\" and \"Lock Screen widget\" do, \"widget\" and \"native widget\" do not. Not for app code, a mockup, a watch, another product's widget or a question on widgets. Load it alone, before any web search.",
       "source": "anthropic-example",
-      "updatedAt": "2026-12-14T22:00:24.781648Z"
+      "updatedAt": "2026-12-15T03:00:19.427093Z"
     }
   ]
 }

@@ -73,7 +73,7 @@ widget = {
     const today = w.days.filter(d => d.at <= ctx.now).pop() ?? w.days[0], temp = ctx.now - at.at < 3600000 ? at.temp : w.temp;
     const now = hero(ctx.state.place || "Here", deg(temp), f === "medium" ? 28 : 34), span = "H:" + deg(today.hi) + " L:" + deg(today.lo), size = xl ? 15 : 13;
     const sky = t(word(code), 15, "semibold", LEFT), range = second(span, 15, digits), again = round("arrow-clockwise", "Refresh", "refresh", {}, { frameAlign: "topTrailing" });   // frameAlign puts the icon at the margin
-    const hour = ms => new Intl.DateTimeFormat(ctx.locale, { hour: "numeric", hour12: ctx.units.hours === 12, timeZone: w.zone ?? ctx.timeZone }).format(new Date(ms)).replace(" ", "");
+    const is12 = ctx.units.hours === 12, hour = ms => new Intl.DateTimeFormat(is12 ? ctx.locale : "en-GB", { ...(is12 ? { hour: "numeric", hour12: true } : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }), timeZone: w.zone ?? ctx.timeZone }).format(new Date(ms)).replace(" ", "");
     const strip = HStack({ spacing: 0, maxWidth: "infinity" }, next.map((h, i) => [i ? Spacer({ minLength: 0 }) : null, VStack({ spacing: xl ? 8 : 2, width: xl ? 40 : 34 },
       second(hour(h.at), size, { fixedSize: true }), ZStack({ height: 21 }, skyOf(h.code, h.day)), t(deg(h.temp), size, "semibold", { ...digits, fixedSize: true }))]));
     if (f === "small") return scene(88, 34, 42, 6, now, Spacer({ minLength: 0 }), VStack({ align: "leading", spacing: 4, ...LEFT }, sky, range));

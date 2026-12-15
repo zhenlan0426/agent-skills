@@ -67,6 +67,27 @@ export async function walkEachFamily(v) {
       continue;
     await walkFamily(v, family, lots);
   }
+  if (v.input.light && !v.input.days)
+    return;
+  for (const { family } of v.lockScreen)
+    if (!v.hasFaults)
+      await walkLockScreen(v, family, lots);
+}
+async function walkLockScreen(v, family, lots) {
+  const tried = new Map;
+  let state = v.state;
+  for (let step = 0;step < STEPS && !v.hasFaults; step++) {
+    const look = newLook();
+    renderFamily(v, { state, family, label: " after " + step + " taps", look });
+    if (!look.shown[family]?.length)
+      return;
+    const tap = lots.leastTried(look.shown[family], tried, (tap) => tap.action + " " + tap.shown), before = v.runtime.unanswered;
+    try {
+      state = await v.runAction(tap.action, tap.args, state, family);
+    } catch (error) {
+      return v.thrown(new Fault("action", error.message, { head: headOf(tap) + " in " + family, families: [family] }), before);
+    }
+  }
 }
 async function walkFamily(v, family, lots) {
   const reach = v.reach[family] = new Set, seen = v.seen[family] = new Set;

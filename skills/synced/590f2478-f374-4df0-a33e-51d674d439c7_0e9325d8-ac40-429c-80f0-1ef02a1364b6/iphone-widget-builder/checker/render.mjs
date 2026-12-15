@@ -14,6 +14,8 @@ import { brokenLines, faintWords, marginOf } from "./broken.mjs";
 import { SIZED, SLOW, ZONE } from "./limits.mjs";
 import { overList, ownSums, spillShows, stillDots, timerClocks, wordsAfterLive, wordsOn, wrongLines } from "./words.mjs";
 import { isLive } from "./updates.mjs";
+import { checkControl } from "./control.mjs";
+import { checkLockScreen } from "./lock-screen.mjs";
 import { Fault, onWords } from "./fault.mjs";
 export const newLook = () => ({ taps: new Map, shown: {}, links: {}, texts: {} });
 export function tapOf(node, actions) {
@@ -30,6 +32,8 @@ export function render(v, state, label, tapped, before) {
   const look = newLook();
   for (const family of v.families)
     renderFamily(v, { state, family, label, look, tapped, before });
+  for (const { family } of v.lockScreen)
+    renderFamily(v, { state, family, label, look: newLook() });
   return look;
 }
 export function renderFamily(v, parts) {
@@ -47,7 +51,7 @@ class Drawing {
   constructor(v, parts) {
     Object.assign(this, parts);
     this.v = v;
-    this.size = v.sizes.find((s) => s.family === this.family);
+    this.size = v.sizeOf(this.family);
     this.isFirst = this.label === "";
   }
   check() {
@@ -57,6 +61,10 @@ class Drawing {
     this.tree = this.entries[0]?.tree;
     if (!this.tree)
       return;
+    if (this.family === "control")
+      return checkControl(this);
+    if (v.lockScreen.includes(this.size))
+      return checkLockScreen(this);
     this.checkContrast();
     this.styled = asRoot(this.tree, false);
     collect?.({ family: this.family, label: this.label, tree: this.tree, cog: false, size: this.size });
@@ -182,9 +190,9 @@ class Drawing {
     });
     this.layout = this.layouts[0];
   }
-  noteUnsure() {
+  noteUnsure(layout = this.layout) {
     const { v } = this;
-    for (const op of this.layout?.paint ?? []) {
+    for (const op of layout?.paint ?? []) {
       if (op.op === "symbol" && !op.isPart)
         v.iconsDrawn.set(jsonText([op.name, op.look ?? null, op.fill !== undefined]), op);
       for (const letter of op.unsure ?? [])

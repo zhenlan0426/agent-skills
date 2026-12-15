@@ -148,6 +148,17 @@
   }
   const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
 
+  const layouts = () => ['circular', 'rectangular', 'inline'].filter(family => typeof widget.lockScreen?.[family] === 'function')
+    .concat(typeof widget.control === 'function' ? ['control'] : []);
+  // As a tree, so that it gets the checks and the private marks of each layout.
+  function controlTree(ctx) {
+    const given = widget.control(ctx);
+    if (parsed.has(given)) throw new Error('control must return an object that the code writes, not one from JSON');
+    const { title, value, icon, action, args, privacy } = given;
+    return Button({ action, args }, HStack(
+      Icon({ name: icon }), Text({ lineLimit: 1, privacy }, title), Text({ lineLimit: 1, privacy }, value)));
+  }
+
   globalThis.__describe = function () {
     if (typeof widget !== 'object' || !widget) throw new Error('the script must assign a global object named widget');
     if (typeof widget.render !== 'function') throw new Error('widget.render must be a function');
@@ -157,6 +168,7 @@
       refreshMinutes: typeof widget.refreshMinutes === 'number' ? widget.refreshMinutes : null,
       leftOut: Object.fromEntries(Object.entries(isProps(widget.leftOut) ? widget.leftOut : {})
         .map(([family, names]) => [family, (Array.isArray(names) ? names : []).map(String)])),
+      layouts: layouts(),
     });
   };
   globalThis.__run = async function (kind, name, argsJSON, stateJSON, ctxJSON) {
@@ -178,10 +190,11 @@
     return JSON.stringify(ctx.state);
   };
   function renderOne(ctx) {
+    const layout = layouts().find(family => family === ctx.family);
     drawing = ctx;
     let tree;
-    try { tree = widget.render(ctx); } finally { drawing = null; }
-    if (!isNode(tree)) throw new Error('widget.render must return one node, for example VStack(...)');
+    try { tree = layout === 'control' ? controlTree(ctx) : layout ? widget.lockScreen[layout](ctx) : widget.render(ctx); } finally { drawing = null; }
+    if (!isNode(tree)) throw new Error((layout ?? 'widget.render') + ' must return one node, for example VStack(...)');
     return tree;
   }
   function entryText(ctx) {

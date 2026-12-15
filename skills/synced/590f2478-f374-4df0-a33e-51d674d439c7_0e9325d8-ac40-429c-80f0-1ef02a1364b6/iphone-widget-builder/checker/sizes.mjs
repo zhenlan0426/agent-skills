@@ -29,6 +29,13 @@ export function sizesOf(screen = [0, 0], icons) {
   ].map(([family, width, height]) => ({ family, width, height }));
 }
 export const REFERENCE = { small: [162, 162], medium: [342, 162], large: [342, 358], extraLarge: [342, 554] };
+export const LOCK_SCREEN = [
+  { family: "circular", width: 58, height: 58 },
+  { family: "rectangular", width: 148, height: 58 },
+  { family: "inline", width: 234, height: 26 },
+  { family: "control", width: 342, height: 58 }
+];
+export const WALLPAPER = "#24365C";
 export function onReference({ family, width, height }) {
   const [w, h] = REFERENCE[family], scale = Math.min(Math.max(Math.min(width / w, height / h), 0.5), 2);
   if (!Number.isFinite(scale))
