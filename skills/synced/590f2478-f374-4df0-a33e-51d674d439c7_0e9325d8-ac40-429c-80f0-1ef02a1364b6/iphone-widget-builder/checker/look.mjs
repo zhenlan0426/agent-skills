@@ -175,7 +175,8 @@ function functionsOf(text) {
 export const CONNECTOR = text("connector", { asksFirst: ASKS_FIRST, callsInOneRun: Gate.callsInOneRun });
 export const UPDATES = text("updates", { leastStep: LEAST_STEP, leastPoll: LEAST_POLL, askTries: ASK_TRIES });
 export const CLOCK_FACE = text("clock-face", { faceReach: FACE_REACH, faceReload: FACE_RELOAD, faceParts: FACE_PARTS });
-export const ROUTINE = text("routine", { asksFirst: ASKS_FIRST });
+const lead = 5 + Math.floor(Math.random() * 25);
+export const ROUTINE = text("routine", { asksFirst: ASKS_FIRST, lead, minute: 60 - lead });
 export const SMART_STACK = text("smart-stack");
 const BUILDS = EXAMPLES.split(`
 `).map((line) => /^  (\w+)\.js: /.exec(line)?.[1]).filter(Boolean);

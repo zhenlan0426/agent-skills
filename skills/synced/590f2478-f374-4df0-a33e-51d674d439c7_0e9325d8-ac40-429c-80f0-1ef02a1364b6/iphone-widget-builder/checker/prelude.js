@@ -181,7 +181,8 @@
     } else if (kind === 'page') {
       const a = JSON.parse(argsJSON);
       const key = ctx.family + '/' + a.list;
-      turns(ctx.state, true)[key] = (turns(ctx.state)[key] | 0) + a.by;
+      const now = turns(ctx.state)[key] | 0;
+      turns(ctx.state, true)[key] = a.by < 0 && now <= a.least ? now : now + a.by;
     } else {
       if (!own(widget.actions, name) || typeof widget.actions[name] !== 'function') throw new Error('unknown action ' + name);
       r = await widget.actions[name](ctx, argsJSON ? JSON.parse(argsJSON) : null);

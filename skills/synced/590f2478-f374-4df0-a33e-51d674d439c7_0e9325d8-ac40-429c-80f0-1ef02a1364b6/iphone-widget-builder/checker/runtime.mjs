@@ -120,6 +120,7 @@ export class Runtime {
     this.bareAsks = new Set;
     this.askedAt = new Set;
     this.refusal = undefined;
+    this.answer = undefined;
     this.isOffline = false;
     this.pending = 0;
     const sandbox = Object.create(null);
@@ -436,7 +437,7 @@ export class Runtime {
       const error = this.refusal?.(sent);
       if (error)
         return failed(error);
-      answered("", "(sample answer from Claude during validation)");
+      answered("", this.answer ?? "(sample answer from Claude during validation)");
     });
     install("location.current", "locate", ({ place }, answered, failed) => {
       if (!options.location)

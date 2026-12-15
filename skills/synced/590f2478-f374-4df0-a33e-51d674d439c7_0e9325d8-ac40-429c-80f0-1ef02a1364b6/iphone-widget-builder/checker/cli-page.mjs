@@ -13,6 +13,7 @@ import { SCREEN, TYPES } from "./config.mjs";
 import { lettersHash, printOf, saysNone } from "./review.mjs";
 import { writeStamp } from "./stamp.mjs";
 const UPDATE = "- **Note:** if its card shows Update, tap it. Until then the old version stays.";
+export const NEEDS_ANSWER = "load() asks Claude, so --page needs answer.txt beside widget.js, for pictures that people see. Write in it 1 typical answer to that prompt, in the form, length and language that it asks for. Each ask gets this text. Make it up, with no private fact, and do not publish the file.";
 export async function writePage(argv, folder, { input, replies }) {
   const counts = !argv.includes("--no-rounds"), store = new Rounds(folder, counts), rounds = store.onFile, print = printOf(input, replies), file = path.join(folder, "index.html");
   const refuse = (text) => {
@@ -42,7 +43,9 @@ export async function writePage(argv, folder, { input, replies }) {
 - `) + (isBlind && store.count("refusals") >= 2 ? `
 Only if you have no tool at all that shows an image: --page --cannot-view.` : ""));
   }
-  const hidesData = replies !== undefined || input.dataFile !== undefined, shown = [String(input.name ?? ""), await picturesOf(input, replies, hidesData), hidesData ? input.code : undefined];
+  const hidesData = replies !== undefined || input.dataFile !== undefined, answerFile = path.join(folder, "answer.txt"), given = fs.existsSync(answerFile) ? fs.readFileSync(answerFile, "utf8").trim() : rounds.paged === print && rounds.answer, answer = !hidesData && given || undefined, { pictures = [], loadAsks } = await picturesOf(input, replies, hidesData, answer), shown = [String(input.name ?? ""), pictures, hidesData ? input.code : undefined];
+  if (loadAsks && !hidesData && !answer)
+    return refuse("No page yet: " + NEEDS_ANSWER + " Change no other file, and run --page again.");
   try {
     dropVerdict(folder);
   } catch (error) {
@@ -54,10 +57,11 @@ Only if you have no tool at all that shows an image: --page --cannot-view.` : ""
   } catch {}
   fs.writeFileSync(file, page(...shown));
   fs.writeFileSync(path.join(folder, "preview.json"), preview(...shown));
+  fs.rmSync(answerFile, { force: true });
   const rows = parseUpdates(input.updates, String(input.prompt ?? ""), false).rows ?? [];
   const said = ending(input, rows.filter((row) => row.kind !== "routine"));
   const held = printOf({ ...input, dataFile: undefined }), last = isObject(rounds.last) ? rounds.last : { held }, wasFed = last.wasFed === true || input.feed === true, hasChanged = last.hasChanged === true || last.held !== held;
-  store.keep({ sentFor: [], refusals: 0, paged: print, last: { held, wasFed, hasChanged } });
+  store.keep({ sentFor: [], refusals: 0, paged: print, answer, last: { held, wasFed, hasChanged } });
   console.log("Wrote " + file + " and preview.json" + (named.length ? ". Your review still names a fault in " + named.join(", ") + ": " + still + ". It is not sent back any more, so the page is written all the same: go on, and name that fault to the person in step 7" : "") + (!counts ? "" : `.
 Next: publish the ` + (input.feed === true ? "4" : "3") + " files as the lines below say (step 6). " + (rows.some((row) => row.kind === "routine") ? "Then run check.mjs on this folder with --routine <the url of the artifact>, and make or update the scheduled task with what it prints (to change a widget, follow TO CHANGE in the output of --updates). " : "") + "Then step 7. " + said + (wasFed && hasChanged ? `
 This folder had a page before. If you published it, add the line: "` + UPDATE + '"' : "") + '\nOnly for a widget that the person already has: if this change drops the feed, the location or `claude.ask`, or drops or swaps the connector, all saved values reset. Else, if it adds a host, a tool, the location, a connector or `claude.ask`, all of `ctx.state` resets. `storage` stays, but it can go too if the old version uses the location. Tell the person what resets. If its old or new widget.json has "feed": true, add the line: "' + UPDATE + '" If they ask later for updates on a schedule, run `--updates` first: make a scheduled task for a widget only from what `--routine` prints.\n' + howToPublish(input.feed === true)));
@@ -106,16 +110,17 @@ export function howToPublish(isFed, types = TYPES) {
     plain: files("index.html")
   });
 }
-async function picturesOf(input, replies, hidesData) {
+async function picturesOf(input, replies, hidesData, answer) {
   try {
     const code = hidesData ? withBlankShapes(input.code) : input.code;
     if (code === undefined) {
       console.log("note: the page has no picture. widget.js has SEG7, F35, F57 or K57 in another form than kit.js, so a picture could show the data. You can publish without it. For a picture, keep these lines as in kit.js");
-      return [];
+      return {};
     }
-    const { pictures } = await check({ ...input, code }, {
+    const { pictures, faults, loadAsks } = await check({ ...input, code }, {
       screen: SCREEN,
       replies,
+      answer,
       data: input.dataFile,
       profiles: loadProfiles().profiles,
       design: false,
@@ -123,10 +128,13 @@ async function picturesOf(input, replies, hidesData) {
       light: true,
       pictures: { schemes: ["light"], isForPage: true, art: hidesData ? withZeros(icons()) : icons(), hide: hidesData ? hiderOf(code) : undefined }
     });
+    const fault = answer && faults.find((one) => one.kind === "load" || one.kind === "render" && !pictures.some((p) => one.families.includes(p.family)));
+    if (fault)
+      console.log("note: the code fails on your answer.txt, with " + quote(fault.line, 200) + ". Before you publish, write a better answer.txt or mend the code, and run --page again");
     const first = pictures.filter((p) => !p.later);
-    return first.reduce((size, p) => size + p.svg.length, 0) > 2000000 ? [] : first;
+    return first.reduce((size, p) => size + p.svg.length, 0) > 2000000 ? {} : { pictures: first, loadAsks };
   } catch {
-    return [];
+    return {};
   }
 }
 function readReview(folder, codes, print, isShown) {

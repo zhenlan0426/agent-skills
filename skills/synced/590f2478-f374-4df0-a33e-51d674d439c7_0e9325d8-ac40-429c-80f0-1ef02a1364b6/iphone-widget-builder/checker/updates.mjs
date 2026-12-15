@@ -233,9 +233,10 @@ export function ending(input, rows) {
     fresh && "- **Updates:** " + fresh,
     hasConnector && loadsByTap(code) && '- **If it shows "Load":** it updates only when you tap, up to 2 times. For automatic updates, ask the maker of the connector to mark its tools as read-only, then tell me.',
     exact && "- **Location:** " + exact,
-    counted.length && "- **Usage:** " + counted.join(" and ") + (counted.length > 1 ? " count" : " counts") + " toward your plan, then your usage credits if they're on.",
+    counted.length && "- **Usage:** " + counted.join(" and ") + (counted.length > 1 ? " count" : " counts") + " toward your plan, then your usage credits if they're on." + (perDay > 1 ? " That can take a large part of your limits, so tell me if once a day is enough." : ""),
     task && '- **To stop the task:** ask me, or delete it under "Scheduled" in Claude. Until then it runs and counts toward your plan, also if you remove the widget from the Home Screen or do not open the app.',
-    'For a widget that the person already has, leave out "Add it", and "Updates" if it is as before.'
+    'For a widget that the person already has, leave out "Add it", and "Updates" if it is as before.',
+    'Not for this reply: if they later cannot find it in Add Widget or Edit Widget, guess no cause and never say to sign out, which can erase the data of their widgets. Give these steps: update Claude on its own page in the App Store (it needs iOS 26.4 or later), open this chat in that app, tap the card of the widget, tap Allow or Fix with Claude if it shows, then add the widget again.'
   ].filter(Boolean).join(`
 `);
 }

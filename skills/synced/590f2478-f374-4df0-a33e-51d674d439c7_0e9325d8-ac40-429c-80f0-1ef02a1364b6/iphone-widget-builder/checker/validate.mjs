@@ -95,7 +95,9 @@ function faultsOfInput({ code, hosts, location, connector }) {
   return faults;
 }
 async function loadFirst(v) {
+  v.runtime.answer = v.input.answer;
   const loaded = await v.load("");
+  v.report.loadAsks = v.runtime.loadCalls.has("ask");
   v.state = v.input.state ?? loaded;
   if (v.runtime.gate)
     v.report.loadTools = [...v.runtime.gate.calledInLoad].sort();
