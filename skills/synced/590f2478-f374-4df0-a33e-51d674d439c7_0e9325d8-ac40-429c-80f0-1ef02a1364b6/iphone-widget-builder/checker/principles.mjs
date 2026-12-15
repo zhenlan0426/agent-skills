@@ -5,7 +5,7 @@ import { walk } from "./node.mjs";
 import { placed, strength } from "./paint.mjs";
 import { DESIGN } from "./design-layout.mjs";
 const PAGES = "__page";
-const isLarge = (family) => family === "large" || family === "extraLarge";
+const isLarge = (family) => ["large", "extraLarge", "extraWide"].includes(family);
 const iconsIn = (node) => {
   const all = [];
   walk(node, (n) => {
@@ -325,7 +325,7 @@ export function principleLines(tree, facts, layout, family) {
       all.push(allTicked(node));
     if (rows.length < 2)
       continue;
-    if (family !== "extraLarge")
+    if (family !== "extraLarge" && family !== "extraWide")
       all.push(headWordInRows(loose, rows));
     all.push(denseRows(rows, family));
   }

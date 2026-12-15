@@ -23,8 +23,11 @@ CONTROL. A new widget with 1 main action that the person would use without seein
 - With a connector, an action that can need the second tap shows it here too: while `armed.until` is ahead of ctx.now, return the title "Tap again" and the icon arrow-clockwise, with the same action and `args`.
 Its picture has iOS's 3 layouts (1x1 is icon only): review only icon and words.
 
+IPAD EXTRA LARGE. Each new widget also gets this wide Home Screen size, with no question. In a change, keep it in step, and add it only if they ask. Write `extraWide: ctx => widget.render(ctx),` and give render() a branch for the ctx.family "extraWide", which load(), timeline() and actions can get too. It is 742x358 (room 702x318), and up to 10 pt wider.
+Use the parts of extraLarge in 2 columns of equal width, 32 apart, each as high as large and filled from top to bottom: the hero with its shape and buttons at the left, the rows or the second block at the right. A board stays square, beside its status and buttons. Never 1 column stretched over the width. Ground, fonts and margins are those of large. `leftOut` does not name it: that of large holds for it.
+
 NAMES. The person may use the page's names or their own.
-- Home Screen: Small, Medium, Large, Extra large. They are render() for that ctx.family.
+- Home Screen: Small, Medium, Large, Extra large. They are render() for that ctx.family. On an iPad, Extra large or XL is `extraWide`, on an iPhone the tall extraLarge.
 - Lock Screen: Top line (`inline`: the row by the date, over the clock), Rectangle (`rectangular`: the wide one under the clock), Circle (`circular`: the round or little one).
 - Control: Control Center, Lock Screen button (the bottom corner, by the flashlight or camera), Action button. These 3 are the one `control`, so a change of 1 changes all 3: say so in your reply.
 If a change names a type, change only that type: each other one looks and acts exactly as before. Where they share a helper or an action, give it an option or `args` whose default is as before. A group's name means each type in it. With no type named, the change is for all where it applies. In your reply use the page's names, never those of the code.

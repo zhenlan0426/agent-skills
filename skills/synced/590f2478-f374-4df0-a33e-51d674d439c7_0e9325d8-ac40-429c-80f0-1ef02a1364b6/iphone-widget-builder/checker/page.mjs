@@ -1,7 +1,7 @@
 import { skillFile } from "./root.mjs";
 import { WALLPAPER } from "./sizes.mjs";
 import { chars } from "./values.mjs";
-const SIZES = { small: "Small", medium: "Medium", large: "Large", extraLarge: "Extra large (iOS 27 or later)" };
+const SIZES = { small: "Small", medium: "Medium", large: "Large", extraLarge: "Extra large (iOS 27 or later)", extraWide: "iPad extra large" };
 export const PAGE_FILES = ["index.html", "preview.json"];
 const plain = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 export function page(name, pictures = [], code) {
