@@ -113,9 +113,10 @@ export const MANY =
 export const namesDoses = text => /\b((medicine|medication|pill|vitamin|supplement|prescription|painkiller|caplet|capsule)s?|paracetamol|acetaminophen|ibuprofen|tablets|meds|doses|dose(?! of)|insulin)\b/i.test(text);
 
 const MIXED = /\b(nyquil|dayquil|lemsip|theraflu|excedrin|percocet|vicodin|norco|co-?codamol|beechams|midol|tylenol pm|(mucinex|sudafed|robitussin|benylin|tylenol)( fast-max| max| pe| severe| 4)* (cold|flu|sinus))\b/g;
+const HAS = new RegExp(MIXED.source + ',?( which| it)? (has|contains|includes) (acetaminophen|paracetamol)(?=( in it| \\d+ ?mg)?[,;.)])', 'g');
 
 export function sharesSubstance(prompt) {
-  const named = prompt.toLowerCase().replace(/\([^)]*\)/g, ''),
+  const named = prompt.toLowerCase().replace(/\([^)]*(acetaminophen|paracetamol)[^)]*\)/g, inside => (inside.match(MIXED) ? inside.replace(HAS, '$1') : '')),
     products = new Set(named.match(MIXED)).size + /\b(paracetamol|acetaminophen|tylenol|panadol|calpol)\b/.test(named.replace(MIXED, ''));
   return products < 2 || /one shared count/i.test(prompt) ? [] : [{ id: 'W24', amount: 1, text: 'the request names 2 products with acetaminophen (paracetamol). They share 1 count and the lower maximum, never 1 each, and the widget says so: texts/doses.md. Make it so (if only 1 product has it, change nothing), then add "one shared count" to "prompt"' }];
 }

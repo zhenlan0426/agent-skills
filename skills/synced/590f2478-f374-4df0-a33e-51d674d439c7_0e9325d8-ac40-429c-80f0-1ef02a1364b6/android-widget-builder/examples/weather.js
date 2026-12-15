@@ -1,6 +1,6 @@
 // EXAMPLE, level 2. Build: weather of a named place: now, hours, days. The request: "widget idea: weather in Lisbon: now, high low, next 6 hours, use open-meteo"
 // Weather from the net, for a named place: a count. A quiet label and Refresh on top, the temperature as the hero with 1 flat sun, moon or cloud at its end, the hours in a row on the ground, and in tall and large the hours or days as rows in 1 box.
-// Learn: 1 disc as the bold move, 1 band for the list, rows that end whole by fillParentMaxHeight, the first hour lit, timeline moves the hours on, load() and its failure.
+// Learn: 1 disc as the bold move, 1 band for the list, rows that end whole by fillParentMaxHeight, the first hour lit, timeline moves the hours on, a tap switches the unit, load() and its failure.
 // widget.json: "updates": [{"kind": "clock", "origin": "inferred", "every": 60},{"kind": "poll", "origin": "inferred", "minutes": 30}]
 // look: {"level":2,"idea":"How warm it is here now, and what comes next","hero":"The temperature, with a flat sun, moon or cloud at its end","verdict":"Partly cloudy / Rain / Clear","archetype":"number","palette":"sky","type":"default, temperature bold"}
 const M = Modifier, P = ColorProvider, { Normal, Medium, SemiBold, Bold } = FontWeight, middle = Alignment.CenterVertically;
@@ -27,17 +27,17 @@ const skyGlyph = (kind, s, cloud, sun, wet = cloud, night = false) => kind === "
 const wet = c => (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95, white = c => (c >= 71 && c <= 77) || c === 85 || c === 86;
 const word = c => (c === 0 ? "Clear" : c === 1 ? "Mostly clear" : c === 2 ? "Partly cloudy" : c === 3 ? "Overcast" : c <= 48 ? "Fog" : [56, 57, 66, 67].includes(c) ? "Freezing rain" : c <= 57 ? "Drizzle" : c <= 67 ? "Rain" : c <= 77 ? "Snow" : c <= 82 ? "Showers" : c <= 86 ? "Snow showers" : "Thunderstorm");
 const skyOf = (c, day, lit) => skyGlyph(c === 0 ? "clear" : c <= 2 ? "partly" : c === 3 ? "cloud" : c <= 48 ? "fog" : c <= 57 ? "drizzle" : white(c) ? "snow" : c >= 95 ? "storm" : "rain", 20, lit ? K.accent : K.soft, lit ? K.accent : K.soft, lit ? K.accent : K.soft, !day);
-const deg = v => Math.round(v) + "°";
+const isF = ctx => (ctx.state.unit ?? ctx.units.temperature) === "fahrenheit";
 
 widget = {
-  initialState: { w: null, place: "" },
+  initialState: { w: null, place: "", unit: null },   // unit: null, or "celsius" or "fahrenheit" if the person names it
   refreshMinutes: 30,
-  actions: { async refresh(ctx) { await widget.load(ctx); } }, leftOut: { small: ["refresh"] },
+  actions: { async refresh(ctx) { await widget.load(ctx); }, unit(ctx) { ctx.state.unit = isF(ctx) ? "celsius" : "fahrenheit"; } }, leftOut: { small: ["refresh"] },
   async load(ctx) {
     const here = { latitude: 38.72, longitude: -9.14, place: { city: "Lisbon" } };   // the place of the request
     const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + here.latitude.toFixed(2) + "&longitude=" + here.longitude.toFixed(2)
       + "&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset"
-      + "&forecast_days=7&timezone=auto&timeformat=unixtime&temperature_unit=" + ctx.units.temperature);
+      + "&forecast_days=7&timezone=auto&timeformat=unixtime");   // in Celsius
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     ctx.state.w = { zone: d.timezone, temp: d.current.temperature_2m, code: d.current.weather_code, day: d.current.is_day === 1, rise: d.daily.sunrise[0] * 1000, set: d.daily.sunset[0] * 1000,
@@ -47,7 +47,7 @@ widget = {
   },
   timeline(ctx) { const next = Math.ceil((ctx.now + 1000) / 3600000) * 3600000; return Array.from({ length: 6 }, (_, i) => ({ at: next + i * 3600000, state: {} })); },   // the strip of hours moves on between 2 loads
   render(ctx) {
-    const W = ctx.width, H = ctx.height, f = ctx.size, w = ctx.state.w, E = edge(ctx), fs = ctx.fontScale, unit = ctx.units.temperature === "fahrenheit" ? "°F" : "°C";
+    const W = ctx.width, H = ctx.height, f = ctx.size, w = ctx.state.w, E = edge(ctx), fs = ctx.fontScale, F = isF(ctx), deg = c => (c == null ? "–" : Math.round(F ? c * 1.8 + 32 : c) + "°");
     // Between 2 loads the hour that has begun stands for "now".
     const at = w ? w.hours.filter(h => h.at <= ctx.now).pop() ?? w.hours[0] : null, fresh = w && ctx.now - at.at < 3600000;
     const code = w ? (fresh ? at.code : w.code) : 2, day = w ? ctx.now >= w.rise && ctx.now < w.set : true;
@@ -60,9 +60,10 @@ widget = {
     const top = label(K, ctx.state.place || "Here", null, M.padding({ end: key ? 32 : 0 }));
     const root = (...kids) => Surface({ color: K.ground, contentColor: K.ink }, Box(M.fillMaxSize(), Column(M.fillMaxSize().padding(E), top, Spacer(M.height(6)), kids), key));
     if (!w) return root(say(ctx.loadError ? "No sky yet" : "One moment", 28, FontWeight.Bold, K.ink, M, { maxLines: 2 }), Spacer(M.weight(1)));
-    const heroRow = Row(M.fillMaxWidth(), { verticalAlignment: middle, horizontalArrangement: Arrangement.spacedBy(8) }, hero(K, Math.round(temp) + unit, W - 2 * E - R - 8, M.weight(1)), sky);
+    const now = deg(temp) + (F ? "F" : "C"), unit = (m, ...kids) => Row(m.heightIn({ min: 32 }).clickable(action("unit")).semantics({ contentDescription: "Show in " + (F ? "Celsius" : "Fahrenheit") }), { verticalAlignment: middle, horizontalArrangement: Arrangement.spacedBy(8) }, kids);
+    const heroRow = Row(M.fillMaxWidth(), { verticalAlignment: middle, horizontalArrangement: Arrangement.spacedBy(8) }, unit(M.weight(1), hero(K, now, W - 2 * E - R - 8)), sky);
     const hilo = "H " + deg(today.hi) + "  L " + deg(today.lo), line15 = (t, m = M) => say(t, 15, Normal, K.soft, m);
-    const hour = ms => new Intl.DateTimeFormat(ctx.locale, { hour: "numeric", hour12: ctx.units.hours === 12, timeZone: w.zone }).format(new Date(ms)).replace(/\s/, "");
+    const h12 = ctx.units.hours === 12, hour = ms => new Intl.DateTimeFormat(ctx.locale, { ...(h12 ? { hour: "numeric", hour12: true } : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }), timeZone: w.zone }).format(new Date(ms)).replace(h12 ? /\s/ : /\s/g, "");
     const next = w.hours.filter(h => h.at > ctx.now);
     // The hours in a row, the first in the accent.
     const strip = (n, icons) => Row(M.fillMaxWidth(), { horizontalArrangement: Arrangement.SpaceBetween }, next.slice(0, Math.min(n, Math.floor((W - 2 * E) / (44 * fs)))).map((h, i) => Column({ horizontalAlignment: Alignment.CenterHorizontally, verticalArrangement: Arrangement.spacedBy(4) },
@@ -70,9 +71,9 @@ widget = {
     // Rows that end whole in 1 box: k of them fill the room.
     const list = (all, room, row) => { const k = Math.min(all.length, fits(room, 38, ctx));
       return well(K, M.fillMaxWidth().weight(1), LazyColumn(M.weight(1), items(all, { key: x => x.at }, x => Row(M.fillMaxWidth().fillParentMaxHeight(1 / k), { verticalAlignment: middle, horizontalArrangement: Arrangement.spacedBy(8) }, row(x, x === all[0], W < 160 ? 13 : 15))))); };
-    if (f === "small") return root(hero(K, Math.round(temp) + unit, W - 2 * E), Spacer(M.weight(1)), Row(M.fillMaxWidth(), { verticalAlignment: Alignment.Bottom, horizontalArrangement: Arrangement.spacedBy(8) }, Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, say(word(code), 15, FontWeight.Normal, K.soft, M, { maxLines: 2 }), line15(hilo)), W < 170 ? null : sky));
+    if (f === "small") return root(unit(M.fillMaxWidth(), hero(K, now, W - 2 * E)), Spacer(M.weight(1)), Row(M.fillMaxWidth(), { verticalAlignment: Alignment.Bottom, horizontalArrangement: Arrangement.spacedBy(8) }, Column(M.weight(1), { verticalArrangement: Arrangement.spacedBy(4) }, say(word(code), 15, FontWeight.Normal, K.soft, M, { maxLines: 2 }), line15(hilo)), W < 170 ? null : sky));
     const meta = line15(word(code) + (W < 240 ? "" : " · " + hilo), M.padding({ top: 2 }));
-    if (f === "wide" && H < 190) return root(H < 150 ? Spacer(M.weight(1)) : null, Row(M.fillMaxWidth(), { verticalAlignment: Alignment.Bottom, horizontalArrangement: Arrangement.spacedBy(8) }, hero(K, Math.round(temp) + unit, W / 3), sky, Spacer(M.weight(1)), Column({ horizontalAlignment: Alignment.End }, line15(word(code)), line15(hilo))), Spacer(M.weight(1)), H < 150 ? null : strip(6, false));
+    if (f === "wide" && H < 190) return root(H < 150 ? Spacer(M.weight(1)) : null, Row(M.fillMaxWidth(), { verticalAlignment: Alignment.Bottom, horizontalArrangement: Arrangement.spacedBy(8) }, unit(M.weight(1), hero(K, now, W / 3), sky), Column({ horizontalAlignment: Alignment.End }, line15(word(code)), line15(hilo))), Spacer(M.weight(1)), H < 150 ? null : strip(6, false));
     if (f === "wide") return root(heroRow, meta, Spacer(M.weight(1)), strip(6, H >= 200));
     const headH = 2 * E + 26 + 1.17 * fs * (40 + 17) + 2;
     if (f === "tall") return root(heroRow, meta, W < 240 ? line15(hilo, M.padding({ top: 4 })) : null, Spacer(M.height(16)), list(next.slice(0, 12), H - headH - 1.17 * fs * 19 - 16 - 24, (h, lit, z) => [

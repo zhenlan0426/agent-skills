@@ -85,12 +85,18 @@ export const HELP = skillFile('parts.js', parts => /^\/\/ HELP\.[^]*?(?=\n\n)/m.
 export const UPDATES = text('updates', { leastStep: LEAST_STEP, leastPoll: LEAST_POLL });
 export const CLOCK_FACE = text('clock-face', { faceReach: FACE_REACH, faceReload: FACE_RELOAD, faceParts: FACE_PARTS });
 
-const routine = isWhole => text('routine', { asksFirst: ASKS_FIRST, scamRule: SCAM_RULE, isWhole });
+const [early, free] = [[5, 25], [1, 59]].map(([least, count]) => least + Math.floor(Math.random() * count));
+const routine = isWhole => text('routine', { asksFirst: ASKS_FIRST, scamRule: SCAM_RULE, early, free, minute: 60 - early, isWhole });
 export const ROUTINE = routine(true);
 
 const BUILDS = EXAMPLES.split('\n')
   .map(line => /^  (\w+)\.js: /.exec(line)?.[1])
   .filter(Boolean);
+
+const UNIT =
+  'TEMPERATURE. Many phones give Fahrenheit to people who use Celsius. So if the weather has degrees, save them in Celsius (in a change of an older widget under new keys), ' +
+  'and turn them in render() by `ctx.state.unit ?? ctx.units.temperature`. `unit` starts as null, or as "celsius" or "fahrenheit" if the person names it. ' +
+  '`action("unit")` on the main temperature switches it (with several places on the whole row or box of each): 32 high or more, with the `contentDescription` "Show in Celsius" or "Show in Fahrenheit". Name that tap in step 7.';
 
 const buildOf = value => BUILDS.find(name => typeof value.build === 'string' && new RegExp('\\b' + name + '\\b', 'i').test(value.build));
 
@@ -244,6 +250,8 @@ export function lookText(value) {
         (build ? 'the example for your build (' + build + '), ' : '') +
         'the names of the icons, the functions for dates and counts, and those that this idea calls for. Read it, if you have not since this run. Read no other file, unless you need a function that it lacks.',
       'CALLS. If your shell tool is `bash_tool`, your reply can end after 50 tool calls, published or not. So read start.js with 1 `cat`, and put edits to the same part of a file into 1 call. After call 40 mend nothing more, unless no run has let you go on: finish step 5 (with --back if the last run did not let you go on), and publish as --page says.',
+      build === 'weather' || (build !== 'digest' && /weather|forecast/i.test(said(value.core))) ? UNIT : '',
+      build === 'digest' ? '' : 'SITES. With a site: try its address now, before you write code, as SITES in the guide says.',
       DIRECTIONS,
       DATA_SHAPES,
       build ? EXAMPLES.split('\n').at(-1).replace('Take the build from it', 'THE EXAMPLE. Take the build from it') : EXAMPLES,

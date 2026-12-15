@@ -7,12 +7,13 @@ import { usesReddit } from './host-fetch.mjs';
 import { chars, isObject, prefix, whyUnread } from './values.mjs';
 import { MOVES } from './pick.mjs';
 import { Rounds } from './rounds.mjs';
-import { cronOf, ending, keysProblem, parseUpdates, routineArgs } from './updates.mjs';
+import { ending, keysProblem, parseUpdates, routineArgs } from './updates.mjs';
 import { oneLine } from './connectors.mjs';
 import { allIcons } from './icons.mjs';
 import { CLOCK_FACE, CONNECTOR, ICONS, ROUTINE, UPDATES, lookText, pickFor, startFor } from './look.mjs';
 import { isOld } from './node.mjs';
 import { printOf } from './review.mjs';
+import { fullDay } from './room.mjs';
 import { removePage, writePage } from './cli-page.mjs';
 import { runAsOnPhone, runChecks } from './cli-check.mjs';
 import { text as textOf } from './texts.mjs';
@@ -88,7 +89,7 @@ export async function main(argv) {
       console.log('This code is in the old format, which the Android app runs no more. ' + (files.input.platform === 'android' || isNew ? 'Write it again as follows, and run this again. ' + textOf('port') : 'PLATFORM says what to do.'));
       return 1;
     }
-    if (argv.includes('--routine')) return printRoutine(argv, folder, files);
+    if (argv.includes('--routine')) return await printRoutine(argv, folder, files);
     if (argv.includes('--page')) return await writePage(argv, folder, files);
     if (argv.includes('--phone')) return await runAsOnPhone(folder, files);
   } catch (error) {
@@ -201,7 +202,7 @@ function markOf(folder, isLook) {
   const outside = path.join(ownFolder(), createHash('sha256').update(fs.realpathSync(folder)).digest('hex')),
     rounds = new Rounds(folder, true);
   if (rounds.mark && fs.existsSync(outside) && fs.readFileSync(outside, 'utf8') === rounds.mark) return rounds.mark;
-  const found = ['task.txt', 'kept', 'review.json', '.rounds.json', 'index.html', 'preview.json', NEW, ...(isLook ? [] : ['look.json', 'start.js'])].filter(entry);
+  const found = ['task.txt', 'answer.txt', 'kept', 'review.json', '.rounds.json', 'index.html', 'preview.json', NEW, ...(isLook ? [] : ['look.json', 'start.js'])].filter(entry);
   for (const name of found) fs.rmSync(path.join(folder, name), { recursive: true });
   rounds.mark = randomUUID();
   fs.writeFileSync(outside, rounds.mark);
@@ -244,7 +245,7 @@ function readFiles(folder, mark) {
   return { input, replies, raw };
 }
 
-function printRoutine(argv, folder, { input, replies }) {
+async function printRoutine(argv, folder, { input, replies }) {
   const url = (argv[argv.indexOf('--routine') + 1] ?? '').replace(/[?#].*/s, ''),
     parsed = parseUpdates(input.updates, String(input.prompt ?? ''), false),
     row = (parsed.rows ?? []).find(one => one.kind === 'routine');
@@ -294,16 +295,9 @@ function printRoutine(argv, folder, { input, replies }) {
     console.log('No scheduled task: task.txt is not the one of the last run that let the files go on. If its words came from a file of an artifact, write it anew from list_triggers or from the messages of the person. Then run check.mjs, and this again.');
     return 1;
   }
-  const { perDay } = cronOf(row.cron);
-  if (perDay > 1)
-    console.log(
-      'This task has ' +
-        perDay +
-        ' runs a day. If the person has not yet said yes to what that costs, ask first (HOW OFTEN in the rules). For a task that already runs so often, ask nothing.',
-    );
   console.log(
     'For a new widget: call create_trigger with these 4 fields as they are, and the other fields as the rules say (check.mjs --updates prints them, under AFTER THE PUBLISH). To change a widget: follow TO CHANGE there, which says when to ask the person first.\n' +
-      JSON.stringify(routineArgs(input, row, task, url, value), null, 1) +
+      JSON.stringify(routineArgs(input, row, task, url, await fullDay(input, replies)), null, 1) +
       '\nOnce the task is there, these lines take the place of the list from --page. Each Note that --page named stays. ' +
       ending(input, parsed.rows),
   );

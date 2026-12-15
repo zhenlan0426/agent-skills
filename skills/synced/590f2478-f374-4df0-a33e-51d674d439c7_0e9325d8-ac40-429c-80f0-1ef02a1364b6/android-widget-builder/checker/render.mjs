@@ -8,6 +8,7 @@ import { wordsOf } from './paint.mjs';
 import { DAY, dueAtAnotherHour, namesDoses, sharesSubstance } from './dates.mjs';
 import { designFacts, designProblems, weakTextLine } from './design.mjs';
 import { spokenProblems } from './spoken.mjs';
+import { colorAloneLine } from './hue.mjs';
 import { brokenLines, faintWords, marginOf } from './broken.mjs';
 import { MARGINS, SIZED, SLOW, ZONE } from './limits.mjs';
 import { ownSums, stillDots, timerClocks, wordsOn, wrongLines } from './words.mjs';
@@ -179,7 +180,9 @@ class Drawing {
 
   checkColors() {
     const { v, layout } = this;
+    if (this.isFresh) this.checkHue('light', layout);
     if (!(this.isFresh && (this.isFirst || (v.faintCost += 2 * layout.paint.length) <= 20000))) return;
+    this.checkHue('dark', this.night);
     for (const [scheme, m] of [['light', layout], ['dark', this.night]]) {
       const repairs = m.repairs.filter(one => !m.dimmed.some(off => (one.path + '.').startsWith(off.path + '.')));
       for (const r of repairs.filter(one => !one.isFill)) v.faint.add((r.node.text ? quote(r.node.text, 20) : r.node.props.name === undefined ? r.node.type : quote(r.node.props.name)) + ' in ' + this.family + ', ' + scheme + ' mode');
@@ -239,6 +242,13 @@ class Drawing {
     }
   }
 
+  checkHue(scheme, m) {
+    const { v, family } = this,
+      isSaid = id => v.weak.some(old => old.id === id && old.family === family),
+      line = v.input.design === true && !isSaid('G36') && colorAloneLine(m, scheme + ' mode' + this.label);
+    if (line && !isSaid(line.id)) v.weak.push({ ...line, family });
+  }
+
   checkMargins() {
     const { v, layout, size } = this;
     if (!this.isFresh || v.input.hours) return;
@@ -292,7 +302,7 @@ class Drawing {
   checkLayout() {
     const { v, tapped, layout } = this,
       old = this.before?.drawn?.[this.family]?.layout,
-      moved = tapped && old && shift(layout, tapped.action, tapped.shown, old);
+      moved = tapped && old && tapped.action !== 'unit' && shift(layout, tapped.action, tapped.shown, old);
     for (const p of [...(this.kept.problems ??= layoutProblems(layout, op => v.replyTexts.isFromConnector(op))), ...(moved ? [moved] : [])])
       v.note(this.family + ' ' + p.subject, p.amount, this.faultOf(p.isCut ? 'cut' : p.isBug ? 'broken' : 'layout', p.text));
     if (v.input.design === true) v.weak.unshift(...tickProblems(layout, old, tapped, v.input.prompt).map(p => ({ ...p, family: this.family })));
@@ -307,7 +317,7 @@ class Drawing {
       ...(v.ahead > 91 * DAY || v.hasOldData
         ? []
         : wrongLines(m, this.only ? Date.now() + v.ahead : v.shownAt, v.replyTexts.long, v.ahead > 0, v.replyTexts.short, isFirst ? v.askedTimes : [])),
-      ...(namesDoses(v.input.prompt ?? '') && !/keep doses due/.test(v.input.prompt) ? dueAtAnotherHour(this.tree, this.only ? Date.now() + v.ahead : v.shownAt) : []),
+      ...(namesDoses(v.input.prompt ?? '') && !/keep doses due/i.test(v.input.prompt) ? dueAtAnotherHour(this.tree, this.only ? Date.now() + v.ahead : v.shownAt) : []),
       ...(isFirst ? [...sharesSubstance(v.input.prompt ?? ''), ...ownSums(code), ...timerClocks(this.tree, Date.now(), code)] : []),
       ...(this.tapped && old ? stillDots(m, old) : []),
     ];

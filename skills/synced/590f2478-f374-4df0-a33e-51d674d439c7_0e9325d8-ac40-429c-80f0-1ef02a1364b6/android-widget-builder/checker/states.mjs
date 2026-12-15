@@ -172,7 +172,7 @@ async function drawUnmarkedReads(v) {
     kept = { writes: gate.writes, writers: new Set(gate.writers), armed: gate.armed },
     said = { wrongValues: new Set(v.runtime.wrongValues), failedFetches: [...v.runtime.failedFetches], console: [...v.runtime.console], storage: new Map(v.runtime.storage), readAfter: v.runtime.readAfter },
     holds = v.input.design === true && v.input.holdsMarks !== false;
-  let fault;
+  let fault, again;
   Object.assign(gate, { isUnmarked: true, byTap: new Set(), refused: new Set() });
   try {
     const state = await v.runLoad(),
@@ -182,16 +182,35 @@ async function drawUnmarkedReads(v) {
         const tap = tapOf(node, v.actions);
         if (tap && !tap.isOff && tap.action !== v.input.textInput?.action) taps.set(tap.action + tap.shown, { ...tap, family });
       });
-    for (const { action, args, family } of [...taps.values()].slice(0, 6)) for (let after = state, tap = 0; tap < 8; tap++) after = await v.runAction(action, args, after, family);
+    const callers = [];
+    for (const { action, args, family } of [...taps.values()].slice(0, 6)) {
+      const called = gate.byTap.size;
+      for (let after = state, tap = 0; tap < 8; tap++) after = await v.runAction(action, args, after, family);
+      if (gate.byTap.size > called) callers.push(from => v.runAction(action, args, from, family));
+    }
     const [first] = gate.refused;
     if (first && ![...gate.refused].some(tool => gate.byTap.has(tool))) fault = 'no control gets to call ' + first;
     else if (holds) render(v, state, label);
+    for (const tap of first && !fault ? callers : []) {
+      let loaded = state;
+      for (const isSecond of [false, true, false, true]) {
+        Object.assign(gate, { isUnmarked: !isSecond, armed: isSecond ? gate.armed : null });
+        loaded = await tap(loaded).catch(() => loaded);
+      }
+      Object.assign(gate, { isUnmarked: true, refused: new Set() });
+      await v.runtime.run('load', '', null, loaded, v.context('wide')).catch(() => {});
+      [again] = gate.refused.size ? gate.refused : [again];
+    }
   } catch (error) {
     fault = error.message;
   }
   fault ??= [...v.runtime.wrongValues].find(line => !said.wrongValues.has(line));
   Object.assign(v.runtime, said);
   Object.assign(gate, kept, { isUnmarked: false, byTap: undefined });
+  if (again && !fault) {
+    const words = 'after a Load by taps load() calls ' + again + ' again, and the app then says "Couldn’t update". Keep byTap true: NO MARK in the rules of --connector';
+    return holds ? v.report.add('load', words, { state: label }) : v.report.notes.push(label.trim() + ': ' + words);
+  }
   if (!fault) return;
   const text = fault + '. You cannot see if it does, and the phone then installs no such widget. Follow NO MARK in the rules of --connector';
   if (holds) v.report.add('load', text, { state: label });

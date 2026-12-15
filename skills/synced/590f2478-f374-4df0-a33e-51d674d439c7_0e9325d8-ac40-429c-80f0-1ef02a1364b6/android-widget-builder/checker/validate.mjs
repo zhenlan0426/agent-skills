@@ -87,7 +87,7 @@ function faultsOfInput({ code, hosts, connector }) {
     faults.push(
       new Fault(
         'code',
-        'the code has Fahrenheit and does not read `ctx.units.temperature`. That is what the person set on the phone, and the region in `ctx.locale` does not tell it.',
+        'the code has Fahrenheit and does not read `ctx.units.temperature`. That is the unit of the phone, and the region in `ctx.locale` does not tell it. If the person names a unit, start `ctx.state.unit` with it, and read `ctx.state.unit ?? ctx.units.temperature`.',
         { head: 'units' },
       ),
     );
@@ -96,7 +96,10 @@ function faultsOfInput({ code, hosts, connector }) {
 }
 
 async function loadFirst(v) {
+  v.runtime.answer = v.input.answer;
   const loaded = await v.load('');
+  v.runtime.answer = undefined;
+  v.report.firstLoadAsks = v.runtime.asks > 0;
   v.state = v.input.state ?? loaded;
 }
 

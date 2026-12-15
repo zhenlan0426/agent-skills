@@ -172,8 +172,8 @@ async function checkYesterday(v, state, label, hasTime) {
     v.textsSent = 2 * (2 + OTHER_TEXTS.length);
     return v.runAction(tap.action, tap.args, from, FAMILY).finally(() => (v.textsSent = textsSent));
   };
-  const first = v.state ?? v.runtime.evaluate('JSON.stringify(widget.initialState ?? {})', 'host.js');
-  if (typeof first !== 'string') return;
+  const first = v.state ?? v.runtime.firstState();
+  if (first === null) return;
   const taps = new Map(tapsIn(v, state).flatMap(tap => (takesBack(tap.action) ? [] : [[tap.action, tap]])));
   v.frozen = Date.now();
   for (const tap of taps.values()) {

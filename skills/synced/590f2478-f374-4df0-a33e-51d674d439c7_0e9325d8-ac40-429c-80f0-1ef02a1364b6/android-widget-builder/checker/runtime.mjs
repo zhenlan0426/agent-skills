@@ -207,6 +207,10 @@ export class Runtime {
   call(name, args) {
     return this.evaluate(name + '(' + args.map(a => JSON.stringify(a ?? null)).join(', ') + ')', 'host.js');
   }
+  firstState() {
+    const text = this.evaluate('JSON.stringify(widget.initialState ?? {})', 'host.js');
+    return typeof text === 'string' ? text : null;
+  }
   callSync(name, args) {
     const value = this.call(name, args);
     if (typeof value !== 'string') throw new Failure(name + ' returned no text');

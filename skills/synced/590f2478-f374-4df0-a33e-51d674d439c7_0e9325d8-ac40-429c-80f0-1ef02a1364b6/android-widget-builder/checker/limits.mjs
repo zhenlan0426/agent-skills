@@ -26,7 +26,7 @@ export const FIRM = new Set([...SPOKEN, 'S13', 'S17']);
 
 export const SLIPS = new Set(['G33', 'G34']);
 
-export const HELD = new Set([...FIRM, ...SLIPS, ...SIZED, 'D1', 'D10', 'G9', 'G15', 'G29', 'G30', 'G31', 'G32', 'G35', 'T1', 'T2', 'T3', 'T4', 'T5', 'T9', 'T10', 'T12', 'T16', 'T18']);
+export const HELD = new Set([...FIRM, ...SLIPS, ...SIZED, 'D1', 'D10', 'G9', 'G15', 'G29', 'G30', 'G31', 'G32', 'G35', 'G36', 'T1', 'T2', 'T3', 'T4', 'T5', 'T9', 'T10', 'T12', 'T16', 'T18']);
 
 export const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 

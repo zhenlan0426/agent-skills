@@ -28,7 +28,7 @@ function nextBy(ctx, n) {
   if (n >= GOAL) return "See you tomorrow";
   const d = new Date(ctx.now); d.setHours(8 + Math.ceil(((n + 1) * 14) / GOAL), 0, 0, 0);
   if (d.getTime() <= ctx.now) return "Have one now";   // a time to come is never in the past
-  return "Next by " + new Intl.DateTimeFormat(ctx.locale, { hour: "numeric", hour12: ctx.units.hours === 12 }).format(d);
+  return "Next by " + new Intl.DateTimeFormat(ctx.locale, ctx.units.hours === 12 ? { hour: "numeric", hour12: true } : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 }
 
 // The week on the water: a bar for each day, as full as the day was, today in bold.

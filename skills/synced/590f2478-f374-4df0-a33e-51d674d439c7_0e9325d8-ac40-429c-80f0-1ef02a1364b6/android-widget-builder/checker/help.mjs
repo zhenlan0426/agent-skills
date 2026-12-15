@@ -78,7 +78,7 @@ async function faultOf(v, runtime, offer) {
   };
   const marked = input.hosts.length && !input.connector ? undefined : await sent([sample.text, ('Quokka, ' + sample.text).slice(0, MOST)]).catch(() => {}),
     usual = marked ?? (await sent([sample.text]).catch(() => {}));
-  const { send, before, after } = usual ?? { after: saved(offer.state ?? runtime.evaluate('JSON.stringify(widget.initialState ?? {})', 'host.js')) },
+  const { send, before, after } = usual ?? { after: saved(offer.state ?? runtime.firstState()) },
     keeps = one => holdsWord(JSON.stringify(one));
 
   const look = async (state, isPlain) => {

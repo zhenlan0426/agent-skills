@@ -69,8 +69,19 @@ export async function writePage(argv, folder, { input, replies }) {
         (isBlind && store.count('refusals') >= 2 ? '\nOnly if you have no tool at all that shows an image: --page --cannot-view.' : ''),
     );
   }
-  const hasData = replies !== undefined || input.dataFile !== undefined,
-    shown = [String(input.name ?? ''), await picturesOf(input, replies, hasData), hasData ? input.code : undefined];
+  let hides = replies !== undefined || input.dataFile !== undefined;
+  const answerFile = path.join(folder, 'answer.txt'),
+    answer = !hides && fs.statSync(answerFile, { throwIfNoEntry: false })?.isFile() && fs.readFileSync(answerFile, 'utf8').trim();
+  let drawn = await picturesOf(input, replies, hides, answer || FILLER);
+  if (!hides && drawn.asks && (!answer || drawn.fault)) {
+    console.log('note: the pictures hide the answer of Claude' + (answer ? ', since answer.txt gives ' + quote(drawn.fault.line, 120) : '') + '. Before you publish: ' + ANSWER_HELP + ' Change no other file, and run --page again, 1 time.');
+    drawn = await picturesOf(input, replies, (hides = true), FILLER);
+  }
+  const shown = [String(input.name ?? ''), drawn.pictures ?? [], hides ? input.code : undefined];
+  if (drawn.asks && !hides) {
+    const reads = JSON.parse(preview(...shown)).pictures.map(p => p.caption + ' ' + quote(p.alt, 90));
+    console.log('note: with answer.txt the pictures read: ' + reads.join(', ') + '. If that is cut or wrong, mend this file alone and run --page again, 1 time.');
+  }
   fs.writeFileSync(file, page(...shown));
   fs.writeFileSync(path.join(folder, 'preview.json'), preview(...shown));
   const rows = parseUpdates(input.updates, String(input.prompt ?? ''), false).rows ?? [];
@@ -107,6 +118,10 @@ export async function writePage(argv, folder, { input, replies }) {
   return 0;
 }
 
+export const ANSWER_HELP =
+  'write answer.txt beside widget.js, for the pictures that people see: 1 short made-up answer, as Claude would give it to the ask in load(), in its form and language. Put no name or fact of the person in it, and do not publish it.';
+const FILLER = 'Lorem ipsum dolor sit amet, consectetur adipiscing';
+
 export const removePage = folder => PAGE_FILES.forEach(name => fs.rmSync(path.join(folder, name), { force: true }));
 
 export function howToPublish(isFed, types = TYPES) {
@@ -120,14 +135,15 @@ export function howToPublish(isFed, types = TYPES) {
   });
 }
 
-async function picturesOf(input, replies, hasData) {
+async function picturesOf(input, replies, hasData, answer) {
   if ((input.connector || hasData) && drawsLetters(input.code)) {
     console.log('note: the page has no picture, since lamps, segments or flaps would show the data. A variable or string named sign or blocks counts too, and so does code that this check cannot read: "-->", or a "/" at the start of a line or after }, ++ or --');
-    return [];
+    return {};
   }
   try {
-    const { pictures } = await check(input, {
+    const { pictures, faults, firstLoadAsks } = await check(input, {
       replies,
+      answer,
       data: input.dataFile,
       design: false,
       holdsWords: false,
@@ -135,9 +151,13 @@ async function picturesOf(input, replies, hasData) {
       pictures: { schemes: ['light'], art: icons(), hide: hasData && withoutData(input.code) },
     });
     const first = pictures.filter(p => !p.later);
-    return first.reduce((size, p) => size + p.svg.length, 0) > 2e6 ? [] : first;
+    return {
+      pictures: first.reduce((size, p) => size + p.svg.length, 0) > 2e6 ? [] : first,
+      asks: firstLoadAsks,
+      fault: faults.find(one => !one.state && (one.kind === 'load' || one.kind === 'render')),
+    };
   } catch {
-    return [];
+    return {};
   }
 }
 
