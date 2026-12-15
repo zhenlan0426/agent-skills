@@ -1,5 +1,5 @@
 {
-  "lastUpdated": 1797365040406,
+  "lastUpdated": 1797372843982,
   "skills": [
     {
       "skillId": "import-memory",
@@ -112,9 +112,9 @@
     {
       "skillId": "iphone-widget-builder",
       "name": "iphone-widget-builder",
-      "description": "Makes, changes or fixes a Home and Lock Screen widget for the Claude app on iPhone or iPad. Use it for an iPhone, iPad or iOS widget for their own use, and to change their Claude widget, also by a comment on its artifact. Else go by device. iPhone (a tool, loaded or deferred, has claude-device__reminder_create in its name; or the system prompt says \"The person is using the Claude mobile app\" or \"Client: mobile app\", and no tool has alarm_create_v0 in its name): any \"widget\", a Control Center or Action button, or live info on the Home or Lock Screen, by the clock, in StandBy, Today View or a Smart Stack, means this, whatever it shows (Gmail, a game). It is no web page or ordinary artifact unless they say so. Android (a tool has alarm_create_v0 in its name): none does. Web or computer (no such sign): \"Home Screen widget\" and \"Lock Screen widget\" do, \"widget\" and \"native widget\" do not. Not for app code, a mockup, a watch, another product's widget or a question on widgets. Load it alone, before any web search.",
+      "description": "Makes a Home or Lock Screen widget for the Claude app on iPhone or iPad. Use it for an iPhone, iPad or iOS widget, and to change or fix their Claude widget, also by a comment on its artifact. Else go by device. Android (a tool, loaded or deferred, has alarm_create_v0 in its name): never. iPhone (any other chat in the mobile app, or such a tool has claude-device__reminder_create): for any \"widget\", whatever it shows, a Control Center or Action button, or live info on the Home or Lock Screen, by the clock, in StandBy, Today View or a Smart Stack. It is no ordinary artifact unless they say so. Web or computer: only for \"Home Screen widget\" or \"Lock Screen widget\". Not for a web page, app code, a mockup, a watch, another product's widget or a question on widgets. Load it alone, before any web search.",
       "source": "anthropic-example",
-      "updatedAt": "2026-12-15T20:00:26.903394Z"
+      "updatedAt": "2026-12-15T22:00:29.361915Z"
     }
   ]
 }

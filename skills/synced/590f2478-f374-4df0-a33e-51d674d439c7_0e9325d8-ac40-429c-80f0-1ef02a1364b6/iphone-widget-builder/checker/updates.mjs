@@ -236,7 +236,7 @@ export function ending(input, rows) {
     counted.length && "- **Usage:** " + counted.join(" and ") + (counted.length > 1 ? " count" : " counts") + " toward your plan, then your usage credits if they're on." + (perDay > 1 ? " That can take a large part of your limits, so tell me if once a day is enough." : ""),
     task && '- **To stop the task:** ask me, or delete it under "Scheduled" in Claude. Until then it runs and counts toward your plan, also if you remove the widget from the Home Screen or do not open the app.',
     'For a widget that the person already has, leave out "Add it", and "Updates" if it is as before.',
-    'Not for this reply: if they later cannot find it in Add Widget or Edit Widget, guess no cause and never say to sign out, which can erase the data of their widgets. Give these steps: update Claude on its own page in the App Store (it needs iOS 26.4 or later), open this chat in that app, tap the card of the widget, tap Allow or Fix with Claude if it shows, then add the widget again.'
+    "Not for this reply: if they later cannot find it in Add Widget or Edit Widget, guess no cause and never say to sign out, which can erase the data of their widgets. Give these steps: update Claude on its own page in the App Store (it needs iOS 26.4 or later), open this chat in that app, tap the card of the widget, tap Allow or Fix with Claude if it shows, then add the widget again. If Claude itself is not in Add Widget, add that iOS hides its widgets while Require Face ID (or Touch ID) is on in the menu of its icon, and that turning it off also unlocks their chats."
   ].filter(Boolean).join(`
 `);
 }

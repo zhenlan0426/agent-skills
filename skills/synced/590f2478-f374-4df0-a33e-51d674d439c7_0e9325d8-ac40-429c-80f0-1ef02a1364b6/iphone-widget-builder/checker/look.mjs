@@ -104,7 +104,7 @@ function systemOf({ name, light, dark }) {
 function groundFor(idea, isOffice, level, seed) {
   const tone = toneOf(idea);
   if (idea.calm !== true && level > 1 && (idea.own !== true || isOffice && tone.isWarm))
-    return "in place of your own, this palette, unless it reads wrong for the thing or its state: " + systemOf(drawn(isOffice ? PALETTES.filter(({ name }) => !["marigold", "rose", "coral"].includes(name)) : PALETTES, seed, 1)[0]) + ". States keep a symbol. Lay no white page, card or tiles on it";
+    return "in place of your own, this palette, unless it reads wrong for the thing or its state: " + systemOf(drawn(PALETTES, seed, 1)[0]) + ". States keep a symbol. Lay no white page, card or tiles on it";
   return tone.isDull ? "NOT dull: the same hue made fresh and clean, flat, or the bright color of the thing. Your own was " + idea.ground : idea.ground;
 }
 function sparksFor(value, idea) {

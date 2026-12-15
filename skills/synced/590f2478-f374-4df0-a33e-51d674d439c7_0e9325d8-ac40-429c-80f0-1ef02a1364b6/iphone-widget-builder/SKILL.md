@@ -1,6 +1,6 @@
 ---
 name: iphone-widget-builder
-description: "Makes, changes or fixes a Home and Lock Screen widget for the Claude app on iPhone or iPad. Use it for an iPhone, iPad or iOS widget for their own use, and to change their Claude widget, also by a comment on its artifact. Else go by device. iPhone (a tool, loaded or deferred, has claude-device__reminder_create in its name; or the system prompt says \"The person is using the Claude mobile app\" or \"Client: mobile app\", and no tool has alarm_create_v0 in its name): any \"widget\", a Control Center or Action button, or live info on the Home or Lock Screen, by the clock, in StandBy, Today View or a Smart Stack, means this, whatever it shows (Gmail, a game). It is no web page or ordinary artifact unless they say so. Android (a tool has alarm_create_v0 in its name): none does. Web or computer (no such sign): \"Home Screen widget\" and \"Lock Screen widget\" do, \"widget\" and \"native widget\" do not. Not for app code, a mockup, a watch, another product's widget or a question on widgets. Load it alone, before any web search."
+description: "Makes a Home or Lock Screen widget for the Claude app on iPhone or iPad. Use it for an iPhone, iPad or iOS widget, and to change or fix their Claude widget, also by a comment on its artifact. Else go by device. Android (a tool, loaded or deferred, has alarm_create_v0 in its name): never. iPhone (any other chat in the mobile app, or such a tool has claude-device__reminder_create): for any \"widget\", whatever it shows, a Control Center or Action button, or live info on the Home or Lock Screen, by the clock, in StandBy, Today View or a Smart Stack. It is no ordinary artifact unless they say so. Web or computer: only for \"Home Screen widget\" or \"Lock Screen widget\". Not for a web page, app code, a mockup, a watch, another product's widget or a question on widgets. Load it alone, before any web search."
 license: Proprietary. LICENSE.txt has complete terms
 ---
 
@@ -56,6 +56,7 @@ The host, the app, runs `widget.js` in JavaScriptCore (ES2022, no DOM, no Node, 
 # How WidgetKit constrains you
 - The view is a snapshot. Code runs only at a timeline reload and at a tap on a Button or Toggle.
 - No scrolling, text input, gestures, hover, video, web views, continuous animation, sound or notification. Do not fake them. For a timer, an alarm or a reminder that sends no push, add in step 7: "This widget can't ring or notify you. For an alert, use the Clock or Reminders app."
+- A new widget cannot read their Claude usage or limits. Build only the rest, if any, and point them to the app's own widget "Usage" (translate the name): hold the Home Screen, Edit, Add Widget, Claude.
 - After each tap the host runs your action, saves `ctx.state`, renders again, and WidgetKit animates the change.
 - What stands for a real thing opens that thing. A row, card or tile that shows a message, a mail, an event, an issue, a file, an article, a video, a place or a product is a `Link` to that one item's web address, not a home page. An https Link opens the app that owns the address (Slack, Calendar, Maps, YouTube), else Safari. Take the address from the data (permalink, htmlLink, url, web_url), or build it from an id.
 
@@ -195,7 +196,7 @@ Then put into "look" in the json block: level, style (the pick's name), idea (wh
 A larger family adds a LAYER of information, never the small one made larger. small: the hero and 1 or 2 lines, the next item if it fits. medium: the value with its shape, or 2 to 3 rows. large: the hero on top, with a chart, a line of time or shares only if it says what rows cannot, a third of the height at most, then rows of 1 title and 1 short meta line. extraLarge: large's hero, MORE rows at the same pitch, and a block of a NEW kind.
 
 ## Words
-- The fewest, but a stranger knows the subject in each family: the hero has words for what it counts or is of, unless real titles or the picture say it. A private matter (health): 1 broad word, no name. No name of Claude or of the source as a title. No instruction ("Tap to...").
+- The fewest, but a stranger knows the subject in each family: the hero has words for what it counts or is of, unless real titles or the picture say it. A private matter (health): 1 broad word, no name. No name of Claude or of the source as a title. No instruction ("Tap to..."). No slogan, motto or cheer.
 - No "Updated ..." line. Only when `ctx.now` is more than 2 x refreshMinutes after the last good load: `Text({date, style: "relative"})` in the meta line.
 
 ## Controls
