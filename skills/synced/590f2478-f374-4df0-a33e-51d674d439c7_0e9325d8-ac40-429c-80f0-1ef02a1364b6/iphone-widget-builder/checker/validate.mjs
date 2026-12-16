@@ -135,7 +135,7 @@ function gatherFaults(v) {
   if (profiles.length)
     report.notes.push("layout worked out at " + sizes.map((s) => Math.trunc(s.width) + "x" + Math.trunc(s.height)).join(", ") + ", as iOS " + majors(profiles) + " lays it out");
   const writes = Object.entries(v.first?.trees ?? {}).flatMap(([family, tree]) => unnamedWrites(tree, runtime.gate?.writers ?? new Set, family).map((line) => ({ ...line, family })));
-  const weak = [...v.weak, ...writes, ...designAcross(v.facts)].filter((item) => !(v.input.keepsFrame && FRAMES.has(item.id)) && !(SYSTEM_LINES.has(item.id) && item.id !== "T21" && (!v.input.newLook || v.input.newLook.ownLook === true && OWN_LOOK.has(item.id))));
+  const weak = [...v.weak, ...writes, ...designAcross(v.facts)].filter((item) => !(v.input.keepsFrame && FRAMES.has(item.id)) && !(SYSTEM_LINES.has(item.id) && (!v.input.newLook || v.input.newLook.ownLook === true && OWN_LOOK.has(item.id))));
   const rank = (id) => BUGS.has(id) ? 0 : SPOKEN.has(id) ? 1 : ACCESS.has(id) ? 2 : FRAMES.has(id) || SYSTEM_LINES.has(id) ? 3 : 4;
   const looks = firstOf(unique(weak.map((item) => item.id)), 8, rank).map((id) => {
     const alike = weak.filter((item) => item.id === id).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)), versions = new Set(alike.map((item) => item.ios).filter((ios) => ios !== undefined));

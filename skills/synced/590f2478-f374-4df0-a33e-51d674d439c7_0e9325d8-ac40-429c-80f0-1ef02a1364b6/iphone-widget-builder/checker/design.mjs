@@ -9,7 +9,6 @@ import { principleLines } from "./principles.mjs";
 import { systemLines } from "./system.mjs";
 import { overList } from "./words.mjs";
 import { groupOpacity } from "../picture.mjs";
-import { forPoster, isPoster } from "./poster.mjs";
 const FILLER = [/\btap (to|here|on)\b/i, /last (updated|checked)/i, /^updated\b/i];
 export function designFacts(tree, layout) {
   const facts = { texts: [], graphics: [], controls: 0 };
@@ -122,7 +121,7 @@ export function designProblems(raw, tree, family, look, layout) {
   if (layout)
     all.push(...principleLines(tree, facts, layout, family).filter((line) => line.id !== "S21" || !hasCornerLine));
   all.push(...ownDesign(tree, family, layout, archetype), ...systemLines(tree, facts, layout, family, archetype));
-  return isPoster(tree) ? forPoster(all, tree, layout, family) : all;
+  return all;
 }
 export function ownDesign(tree, family, layout, archetype = "") {
   const all = [], add = (id, text) => {
