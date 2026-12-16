@@ -29,7 +29,9 @@ export const SYSTEM_LINES = new Set([
   "T17",
   "T18",
   "T19",
-  "T20"
+  "T20",
+  "T21",
+  "T22"
 ]), OWN_LOOK = new Set(["T1", "T3", "T5", "T6 columns", "T12", "T13"]);
 export const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const ROUNDS = 12, PLAIN_ROUNDS = 6, BORROW_ROUNDS = 8, SOFT_ROUNDS = 7, DESIGN_ROUNDS = 1, ACCESS_ROUNDS = 3;

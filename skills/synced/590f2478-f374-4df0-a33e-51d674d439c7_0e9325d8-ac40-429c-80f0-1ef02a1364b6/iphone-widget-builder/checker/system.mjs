@@ -3,6 +3,7 @@ import { colors, distance } from "./contrast.mjs";
 import { walk } from "./node.mjs";
 import { areaOf, isShade, lettersOf, placed, strength } from "./paint.mjs";
 import { SWIFT } from "./swift.mjs";
+import { isPoster } from "./poster.mjs";
 export const SYSTEM = {
   words: [13, 15, 17, 20],
   numbers: [28, 34, 48],
@@ -389,7 +390,7 @@ export function systemLines(tree, facts, layout, family, archetype) {
     face(facts.texts),
     sizes(facts.texts, family, archetype, layout),
     capitals(facts.texts),
-    layout && (tooTall(layout) ?? squeezedList(layout) ?? margin(layout) ?? bottom(layout, family)),
+    layout && (tooTall(layout) ?? squeezedList(layout) ?? margin(layout) ?? (isPoster(tree) ? undefined : bottom(layout, family))),
     layout && headBand(layout),
     layout && archetype !== "board" && largeRoom(facts.texts, layout, family),
     finish(tree),

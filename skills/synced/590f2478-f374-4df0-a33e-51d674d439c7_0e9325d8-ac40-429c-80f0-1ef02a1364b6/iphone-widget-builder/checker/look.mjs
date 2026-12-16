@@ -67,6 +67,8 @@ const SAID = ["body", "holds", "detail", "ground", "type", "rows"], said = (valu
 const FIXES_LOOK = /#[0-9a-f]{3,8}\b|\b(?:dark|light|bright|night|black|white|gr[ae]y|red|orange|yellow|green|blue|purple|violet|pink|brown|beige|cream|ivory|sand|navy|teal|mint|lime|olive|cyan|turquoise|indigo|magenta|lavender|maroon|burgundy|coral|peach|gold|golden|silver|charcoal|neon|pastel|monochrome|paper|oled|amoled|space|midnight|minimal\w*|colou?r\w*|retro|vintage|like an?|looks? like|style)\b|[^\p{ASCII}\p{P}]/iu;
 const ASKS_FOR_MANNER = /\b(?:retro|vintage|like an?|looks? like|(?<!\b(?:clean|simple|plain|flat|calm|sleek|elegant|professional|modern|dark|light|minimal\w*)[ -])style|mid-?century|neon|led|lcd|pixel\w*|8-?bit|arcade|flaps?|board|scoreboard|comic|paper|wood\w*|glass|metal|glossy|3d|skeuo\w*|ticket|stamp|terminal|serif|handmade)\b/iu;
 const mayAskForManner = (asked) => ASKS_FOR_MANNER.test(asked) || /[^\P{L}\p{ASCII}]/u.test(asked);
+const ASKS_FOR_PLAY = /\b(?:playful\w*|fun|funn(?:y|i?er|iest)|whims\w+|illustrat\w+|cute\w*|cartoon\w*|wild(?:er|est)?|livel\w+|quirk\w+|boring|personality)\b/i;
+const PLAYFUL = "PLAYFUL. If their words ask for a playful or illustrated look, not for less of it or for 1 small change: read `texts/playful.md` beside the guide now, and build that in place of this idea and its colors.";
 const fixesLook = (asked) => FIXES_LOOK.test(asked) || ASKS_FOR_MANNER.test(asked);
 export function pickDirection(value) {
   if (!isObject(value))
@@ -243,7 +245,8 @@ export function lookText(value) {
 `) + (ASKS_FOR_MANNER.test(idea.asked) ? "" : `
   where the motif can stand, if your idea does not say it: ` + drawn(MOVES, hashOf(idea.name + said(value.core)), 2).join(". Else ")) + (level > 1 && !fixesLook(idea.asked) ? `
   face: ` + FACES[hashOf(said(value.core)) % (value.use === "office" ? 2 : FACES.length)] : "") + `
-Build it all the way: a stranger who cannot read the words names the subject. If it cannot carry what the request names, bend the idea, not the content. Write "level": ` + level + ' and "style": ' + JSON.stringify(idea.name) + " into `look` in widget.json.\n" + (showsTheme ? THEME + `
+Build it all the way: a stranger who cannot read the words names the subject. If it cannot carry what the request names, bend the idea, not the content. Write "level": ` + level + ' and "style": ' + JSON.stringify(idea.name) + " into `look` in widget.json.\n" + (ASKS_FOR_PLAY.test(idea.asked) ? PLAYFUL + `
+` : "") + (showsTheme ? THEME + `
 ` : "") + (mayAskForManner(idea.asked) ? `THEIR LOOK WINS. Where the person's words ask for another face, capitals, a material, depth or glow, build it well and add "ownLook": true to look.json. Sizes and the margin stay.
 ` : "") + kitFor(idea) + `
 ` + [
@@ -253,7 +256,7 @@ Build it all the way: a stranger who cannot read the words names the subject. If
     "START. `start.js` in the folder of the widget holds " + (build ? "the example for your build (" + build + "), " : "") + "the names of the icons, the functions for dates and counts, and those that this direction calls for. Read it, if you have not since this run. Read no other file, unless you need a function that it lacks.",
     "CALLS. If your shell tool is `bash_tool`, your reply can end after 50 tool calls, published or not. So read start.js with 1 `cat`, and put edits to the same part of a file into 1 call. After call 40 mend nothing more, unless no run has let you go on: finish step 5 (with --back if the last run did not let you go on), and publish as --page says.",
     DIRECTIONS,
-    DATA_SHAPES,
+    (!build || build === "digest") && ASKS_FOR_PLAY.test(idea.asked) ? "DATA SHAPES. For a look that is not playful, also read `texts/data-shapes.md`." : DATA_SHAPES,
     build === "digest" ? "" : SITES,
     build ? EXAMPLES.split(`
 `).at(-1).replace("Take the build from it", "THE EXAMPLE. Take the build from it") : EXAMPLES,
