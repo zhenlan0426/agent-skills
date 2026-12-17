@@ -68,7 +68,7 @@ export async function runChecks(argv, folder, { input, replies, raw }) {
     report.kind === 'pass' ||
     (report.kind === 'design' && (keepsLook || past.design > designRounds || past.rounds >= SOFT_ROUNDS)) ||
     (report.kind === 'soft' && past.rounds >= SOFT_ROUNDS);
-  const isHeld = isChange && !canGoOn && report.kind === 'design';
+  const told = isChange && !canGoOn ? report.faults.filter(fault => fault.kind !== 'design' || FIRM.has(fault.id) || SLIPS.has(fault.id)) : report.faults;
   const { wrote, codes } =
     argv.includes('--pictures') || argv.includes('--back') || canGoOn
       ? writePictures(folder, report, print, art)
@@ -102,11 +102,11 @@ export async function runChecks(argv, folder, { input, replies, raw }) {
         ? 'These lines are left. They do not stop the publish:'
         : report.kind === 'hard'
           ? 'Not published. Fix these:'
-          : isHeld
+          : isChange && report.kind === 'design'
             ? 'No fault is hard. Mend these and keep all else. In step 7 say what now looks or works differently:'
             : 'No fault is hard. Still to mend:') +
         '\n- ' +
-        linesOf(isHeld ? report.faults.filter(fault => FIRM.has(fault.id) || SLIPS.has(fault.id)) : report.faults, past).join('\n- '),
+        linesOf(told, past).join('\n- '),
     );
   console.log('\nKind: ' + { pass: 'pass', design: 'design only', soft: 'soft only', hard: 'hard' }[report.kind]);
   const hadGood = past.good;
@@ -115,11 +115,13 @@ export async function runChecks(argv, folder, { input, replies, raw }) {
     past.goodPrints = [...past.goodPrints, print].slice(-12);
     store.write(past);
   }
+  const owesTask = counts && !fs.existsSync(path.join(folder, '.new')) && past.rounds === 1 && input.platform === 'android' && raw['task.txt'] === undefined && input.updates?.some?.(row => row?.kind === 'routine');
   console.log(
     'Round ' +
       past.rounds +
       (past.rounds <= ROUNDS ? ' of ' + ROUNDS : '') +
       '. Next: ' +
+      (owesTask ? 'a scheduled task feeds this widget, and each change can bring that task up to date, also a change of color. So first run check.mjs --updates, and do what TO CHANGE says. Then: ' : '') +
       (canGoOn && hasPage ? 'these files have their page: no new review, no --page. Publish them only if they are not published yet, and go on as --page said.' : nextStep(report, past.rounds, canGoOn, hadGood, wrote)),
   );
   printRules(report);

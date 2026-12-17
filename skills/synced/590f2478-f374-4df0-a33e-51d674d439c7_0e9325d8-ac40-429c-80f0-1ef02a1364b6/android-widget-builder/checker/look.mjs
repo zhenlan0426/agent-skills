@@ -9,7 +9,7 @@ import { DESIGN, LINE_LIMITS } from './design-layout.mjs';
 import { SYSTEM } from './system.mjs';
 import { namesDoses } from './dates.mjs';
 import { SAID, colorsFor, craftFor, isSilent, kitFor, pickDirection, said, sparksFor, toolsFor, wordsIn } from './pick.mjs';
-import { ASKS_FIRST } from './config.mjs';
+import { ASKS_FIRST, } from './config.mjs';
 import { Gate } from './connectors.mjs';
 import { FACE_PARTS, FACE_REACH, FACE_RELOAD, LEAST_POLL, LEAST_STEP, SCAM_RULE } from './updates.mjs';
 
@@ -81,6 +81,7 @@ function functionsOf(text) {
 export const CONNECTOR = text('connector', { asksFirst: ASKS_FIRST, callsInOneRun: Gate.callsInOneRun });
 
 export const HELP = skillFile('parts.js', parts => /^\/\/ HELP\.[^]*?(?=\n\n)/m.exec(parts)[0]);
+
 
 export const UPDATES = text('updates', { leastStep: LEAST_STEP, leastPoll: LEAST_POLL });
 export const CLOCK_FACE = text('clock-face', { faceReach: FACE_REACH, faceReload: FACE_RELOAD, faceParts: FACE_PARTS });
