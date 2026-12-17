@@ -232,6 +232,10 @@ export function limitsCard() {
 `);
 }
 export function lookText(value) {
+  const whole = wholeLookText(value);
+  return whole.length < 29900 ? whole : whole.replace(DATA_SHAPES, "DATA SHAPES. For dots, a fill in a track or a history, also read `texts/data-shapes.md` beside check.mjs, as an exception to START.");
+}
+function wholeLookText(value) {
   const { faults, at, idea, level, showsTheme } = pickDirection(value);
   if (faults.length)
     return `look.json is not ready. Mend it, run --look again and read start.js, in 1 turn:

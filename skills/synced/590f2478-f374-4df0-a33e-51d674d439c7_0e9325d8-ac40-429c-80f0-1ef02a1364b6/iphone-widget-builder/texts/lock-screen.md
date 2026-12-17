@@ -28,6 +28,6 @@ Use the parts of extraLarge in 2 columns of equal width, 32 apart, each as high 
 
 NAMES. The person may use the page's names or their own.
 - Home Screen: Small, Medium, Large, Extra large. They are render() for that ctx.family. On an iPad, Extra large or XL is `extraWide`, on an iPhone the tall extraLarge.
-- Lock Screen: Top line (`inline`: the row by the date, over the clock), Rectangle (`rectangular`: the wide one under the clock), Circle (`circular`: the round or little one).
+- Lock Screen: these have no names, so say where they are: above the time (`inline`), the wide one below the time (`rectangular`), the small one below the time (`circular`). The person may say top line for the first, rectangle for the second, and circle or square for the third. The faint sun on the page is a placeholder, not part of the widget.
 - Control: Control Center, Lock Screen button (the bottom corner, by the flashlight or camera), Action button. These 3 are the one `control`, so a change of 1 changes all 3: say so in your reply.
 If a change names a type, change only that type: each other one looks and acts exactly as before. Where they share a helper or an action, give it an option or `args` whose default is as before. A group's name means each type in it. With no type named, the change is for all where it applies. In your reply use the page's names, never those of the code.
