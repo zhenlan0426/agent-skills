@@ -165,6 +165,11 @@ def colab(*args, capture=False, check=True, stdin=None, timeout=None):
     transfer = args[0] in ("upload", "download") and timeout is None
     destination = Path(args[-1]) if transfer and args[0] == "download" else None
     limit = CALL_TIMEOUT if timeout is None else min(CALL_TIMEOUT, timeout)
+    if args[0] == "new":
+        # Killing `new` after Colab assigned the VM but before the CLI saved the
+        # session name would leave a billed VM that `colab sessions` no longer
+        # lists. A refusal or grant takes ~30s; never cut an allocation short.
+        limit = None
     # An uncertain allocation may already have created a billable VM. A
     # console command can also have already run. Never replay those timeouts.
     tries = 1 if args[0] in ("new", "console") else NET_TRIES

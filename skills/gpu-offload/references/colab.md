@@ -19,7 +19,9 @@ keeps the system's address order. In default mode the TCP connect budget is
 10 seconds per address for Requests and websocket-client
 (`CGPU_CONNECT_TIMEOUT`).
 
-Short calls have a 180-second wall-clock limit (`CGPU_CALL_TIMEOUT`).
+Short calls have a 180-second wall-clock limit (`CGPU_CALL_TIMEOUT`), except
+allocation (`colab new`), which is never cut short: killing it after Colab
+assigned the VM could leave a billed VM with no local session name.
 Transfers have a 300-second inactivity limit (`CGPU_TRANSFER_STALL`).
 Colab CLI 0.7.4 buffers and decodes download responses before writing them,
 so the shim reports HTTP body progress during downloads and uploads. Local
