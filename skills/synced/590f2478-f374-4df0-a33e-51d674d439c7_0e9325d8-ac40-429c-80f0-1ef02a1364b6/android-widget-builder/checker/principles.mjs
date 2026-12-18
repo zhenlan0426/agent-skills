@@ -2,7 +2,7 @@ import { quote, unique } from './values.mjs';
 import { colorsOf, distance, over } from './colors.mjs';
 import { callOf } from './connectors.mjs';
 import { controlOf, isIn, nameOf, nodeAt, stepsOf } from './node.mjs';
-import { areaOf, boxOf, isBackdrop, lettersOf, shared, strength, wordsOf } from './paint.mjs';
+import { areaOf, boxOf, isBackdrop, lettersOf, shared, shownBox, strength, wordsOf } from './paint.mjs';
 import { factTwice, headWordInRows } from './twice.mjs';
 
 const isHigh = family => family === 'tall' || family === 'large',
@@ -191,14 +191,15 @@ export function tightLabel(layout) {
 
 function unevenCorner(tree, layout) {
   const [W, H] = layout.size,
-    plates = platesOf(layout).filter(({ op }) => !isBackdrop(op, layout.size));
+    plates = platesOf(layout).filter(({ op }) => !isBackdrop(op, layout.size)),
+    parts = layout.paint.filter(op => /^(fill|stroke)$/.test(op.op) && strength(op) >= 0.1).map(shownBox);
   for (const { op, box, form } of plates) {
     const [x0, y0, x1, y1] = box;
     if (form.shape === 'capsule' || form.corners || x1 - x0 < 60 || y1 - y0 < 40 || isIn(op.path, layout.listPath) || nodeAt(tree, op.path).type === 'Canvas') continue;
     if (Math.min(x0, y0, W - x1, H - y1) <= 1 || plates.some(other => areaOf(other.box) > areaOf(box) && covers(other.box, box))) continue;
-    for (const [edge, down] of [['top', y0], ['bottom', H - y1]])
-      for (const side of [x0, W - x1])
-        if (Math.max(side, down) <= 24 && Math.abs(side - down) > 3.5)
+    for (const [edge, down, beyond] of [['top', y0, [0, 0, W, y0]], ['bottom', H - y1, [0, y1, W, H]]])
+      for (const [side, beside] of [[x0, [0, 0, x0, H]], [W - x1, [x1, 0, W, H]]])
+        if (Math.max(side, down) <= 24 && Math.abs(side - down) > 3.5 && !parts.some(part => (covers(beyond, part) && part[2] - part[0] > (x1 - x0) / 2) || (covers(beside, part) && part[3] - part[1] > (y1 - y0) / 2)))
           return { id: 'S21', text: 'the box of ' + Math.round(x1 - x0) + 'x' + Math.round(y1 - y0) + ' dp stands ' + Math.round(side) + ' dp from the side and ' + Math.round(down) + ' from the ' + edge + '. In a corner, give it the same gap to both edges' };
   }
 }

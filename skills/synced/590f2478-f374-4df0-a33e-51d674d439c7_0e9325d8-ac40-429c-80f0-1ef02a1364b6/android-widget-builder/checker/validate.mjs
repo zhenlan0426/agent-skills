@@ -11,6 +11,7 @@ import { render } from './render.mjs';
 import { checkItems, checkLeftOut, checkReach, fillFromInput, repeatEachAction, walkEachFamily, walkFarther } from './taps.mjs';
 import { drawBackup, drawConnectorStates, drawFedStates, drawFullLists, drawLaterHoursAndDays, drawOffline, drawOtherForms, checkListedReads } from './states.mjs';
 import { checkHelp } from './help.mjs';
+import { checkEdge, checkKept } from './playful.mjs';
 import { drawHours } from './hours.mjs';
 import { playWeeksOfUse } from './weeks.mjs';
 import { checkAsks, checkUpdates, holdsData } from './updates-pass.mjs';
@@ -30,7 +31,9 @@ const DEFAULTS = {
 const PASSES = [
   loadFirst,
   drawFirst,
+  checkEdge,
   repeatEachAction,
+  checkKept,
   walkEachFamily,
   checkLeftOut,
   drawLaterHoursAndDays,

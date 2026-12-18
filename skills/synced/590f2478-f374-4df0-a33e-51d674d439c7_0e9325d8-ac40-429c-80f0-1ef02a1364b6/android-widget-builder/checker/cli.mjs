@@ -121,14 +121,22 @@ function pickLook(where) {
     return 2;
   }
   if (!fs.existsSync(path.join(where, 'widget.js'))) fs.writeFileSync(path.join(where, NEW), '');
+  const rounds = new Rounds(where, true),
+    isNew = fs.existsSync(path.join(where, NEW)) && !rounds.onFile.paged,
+    { faults, play } = pickFor(value),
+    [code, before] = ['widget.js', 'before.js'].map(name => path.join(where, name));
+  if (play && !isNew && fs.existsSync(code) && !fs.existsSync(before)) {
+    fs.copyFileSync(code, before);
+    rounds.keep({ rounds: 0, design: 0, seen: {} });
+  }
   try {
-    const start = startFor(value);
+    const start = startFor(value, isNew);
     if (start) fs.writeFileSync(path.join(where, 'start.js'), start);
   } catch (error) {
     console.log('note: no start.js (' + prefix(error.message, 300) + '). Read parts.js, kit.js and the nearest of the examples beside this guide');
   }
-  console.log(lookText(value, fs.existsSync(path.join(where, NEW)) && !new Rounds(where, true).onFile.paged));
-  return pickFor(value).faults.length ? 1 : 0;
+  console.log(lookText(value, isNew));
+  return faults.length ? 1 : 0;
 }
 
 function takeBack(folder) {
@@ -205,7 +213,7 @@ function markOf(folder, isLook) {
   const outside = path.join(ownFolder(), createHash('sha256').update(fs.realpathSync(folder)).digest('hex')),
     rounds = new Rounds(folder, true);
   if (rounds.mark && fs.existsSync(outside) && fs.readFileSync(outside, 'utf8') === rounds.mark) return rounds.mark;
-  const found = ['task.txt', 'shape.txt', 'answer.txt', 'kept', 'review.json', '.rounds.json', 'index.html', 'preview.json', NEW, ...(isLook ? [] : ['look.json', 'start.js'])].filter(entry);
+  const found = ['task.txt', 'shape.txt', 'answer.txt', 'before.js', 'kept', 'review.json', '.rounds.json', 'index.html', 'preview.json', NEW, ...(isLook ? [] : ['look.json', 'start.js'])].filter(entry);
   for (const name of found) fs.rmSync(path.join(folder, name), { recursive: true });
   rounds.mark = randomUUID();
   fs.writeFileSync(outside, rounds.mark);

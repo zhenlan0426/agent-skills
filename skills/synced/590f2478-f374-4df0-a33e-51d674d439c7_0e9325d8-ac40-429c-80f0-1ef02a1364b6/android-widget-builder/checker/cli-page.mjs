@@ -90,6 +90,7 @@ export async function writePage(argv, folder, { input, replies, shown: drawnFrom
     rows.filter(row => row.kind !== 'routine'),
   );
   store.keep({ sentFor: [], refusals: 0, paged: print });
+  fs.rmSync(path.join(folder, 'before.js'), { force: true });
   console.log(
     'Wrote ' +
       file +

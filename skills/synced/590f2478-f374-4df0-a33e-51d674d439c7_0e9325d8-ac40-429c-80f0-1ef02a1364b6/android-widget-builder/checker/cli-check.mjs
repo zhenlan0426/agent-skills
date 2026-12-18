@@ -10,18 +10,18 @@ import { BORROW_ROUNDS, DESIGN_ROUNDS, FIRM, HELD, HELD_ROUNDS, PLAIN_ROUNDS, RO
 import { Fault } from './fault.mjs';
 import { ANSWER_HELP, removePage } from './cli-page.mjs';
 import { check } from './verdict.mjs';
-import { CLOCK_FACE, CONNECTOR, HELP, ROUTINE, UPDATES } from './look.mjs';
+import { CLOCK_FACE, CONNECTOR, HELP, ROUTINE, UPDATES, pickFor } from './look.mjs';
 import { freeFontWidths, icons } from './fonts.mjs';
 import { shapeOf } from './updates.mjs';
 import { fullDay } from './room.mjs';
 import { hasManner } from './pick.mjs';
 import { PHONE_HELP, READ_HELP, REVIEW_HELP, SAMPLE_HELP, lettersFor, lettersHash, lookHelp, printOf, sheetsOf } from './review.mjs';
 
-function namesManner(file) {
+function lookIn(file) {
   try {
-    return hasManner(JSON.parse(fs.readFileSync(file, 'utf8')));
+    return JSON.parse(fs.readFileSync(file, 'utf8')) ?? {};
   } catch {
-    return false;
+    return {};
   }
 }
 
@@ -30,7 +30,10 @@ export async function runChecks(argv, folder, { input, replies, raw }) {
   const isNew = counts && !argv.includes('--back') && fs.existsSync(path.join(folder, 'look.json'));
   const lookFile = path.join(folder, 'look.json'),
     isChange = counts && !fs.existsSync(lookFile),
-    isNamed = input.look?.manner === true || namesManner(lookFile);
+    look = lookIn(lookFile),
+    isNamed = input.look?.manner === true || hasManner(look),
+    play = pickFor(look).play,
+    oldFile = path.join(folder, 'before.js');
   const started = Date.now();
   const art = icons();
   const others = Object.keys(CELLS).flatMap(key => (key !== 'usual' ? [[key]] : /fontScale/.test(input.code) ? [[key, 1.5]] : []));
@@ -46,6 +49,9 @@ export async function runChecks(argv, folder, { input, replies, raw }) {
     keepsLook: isChange,
     holdsMarks: isNew && before.rounds - (before.print === printOf(input, replies) ? 1 : 0) < 5,
     isNamed,
+    play,
+    isPaged: Boolean(before.paged),
+    oldCode: play && fs.existsSync(oldFile) ? fs.readFileSync(oldFile, 'utf8') : undefined,
     weeks: true,
     otherHours: true,
     pictures: !argv.includes('--no-pictures') && { schemes: ['light', 'dark'], art, widthOf },
@@ -166,7 +172,7 @@ export async function runChecks(argv, folder, { input, replies, raw }) {
           .join('\n') +
         (report.laterWords ?? []).map(w => '\n' + w.family + ', ' + plain(w.label) + ':\n' + w.rows.map(row => '  | ' + row).join('\n')).join('') +
         '\n\n' +
-        (wrote.some(name => name.endsWith('.png')) ? (canGoOn ? REVIEW_HELP + '\n\n' : '') + lookHelp(!isChange && !isNamed) + '\n' : '') +
+        (wrote.some(name => name.endsWith('.png')) ? (canGoOn ? REVIEW_HELP + '\n\n' : '') + lookHelp(!isChange && !isNamed, play) + '\n' : '') +
         READ_HELP,
     );
   console.log(
