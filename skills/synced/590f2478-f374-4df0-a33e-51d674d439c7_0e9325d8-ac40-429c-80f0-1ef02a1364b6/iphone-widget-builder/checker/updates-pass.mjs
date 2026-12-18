@@ -3,7 +3,7 @@ import { walk } from "./node.mjs";
 import { LIMITED } from "./host-fetch.mjs";
 import { ZONE } from "./limits.mjs";
 import { PRIVACY_TEXT, lettersOf } from "./runtime.mjs";
-import { ASK_TRIES, FACE_PARTS, FACE_REACH, FACE_RELOAD, FEED_WAIT, LEAST_POLL, LEAST_STEP } from "./updates.mjs";
+import { ASK_TRIES, FACE_PARTS, FACE_REACH, FACE_RELOAD, FEED_RELOAD, FEED_WAIT, LEAST_POLL, LEAST_STEP, isNewFed } from "./updates.mjs";
 import { dateOf, prefix, str } from "./values.mjs";
 const HOUR = 3600000;
 const when = (at) => new Intl.DateTimeFormat("en-US", {
@@ -226,6 +226,7 @@ class UpdatesCheck {
     this.checkClockStep();
     this.checkPoll();
     this.checkRoutine();
+    this.checkNewFeed();
   }
   row(kind) {
     return this.v.input.updates.find((one) => one.kind === kind);
@@ -307,7 +308,7 @@ class UpdatesCheck {
     return;
   }
   checkClock() {
-    const { late, reload, moves, gets } = this, row = this.row("clock"), first = this.firstEntries;
+    const { late, reload, moves, gets } = this, row = this.row("clock"), byClock = new Set(this.v.ageless === undefined ? [] : this.entriesAt(this.v.ageless, 0).map((entry) => entry.at)), byData = this.row("routine") ? this.firstEntries.filter((entry) => !byClock.has(entry.at)) : [], first = this.firstEntries.filter((entry) => byData.length !== 1 || entry !== byData[0]);
     if (late && !this.clocks.some((one) => one.every < LEAST_STEP)) {
       this.say(row ? "clock" : undefined, late.label + " the picture changes by itself between " + when(late.from) + " and " + when(late.at) + ", and `timeline` has no entry that draws the change" + (late.last ? " (the last entry of today's is at " + when(late.last) + ")" : "") + ". " + (reload === undefined ? "No code runs by itself: with no load() and no `refreshMinutes` the widget then stands still until a tap or the app" : "A reload is asked for only every " + reload + " minutes, and iOS can come later, so the old picture stays that long") + '. Give `timeline` 1 entry for each change that comes (for the days: `midnights(ctx.now)` of start.js), so far ahead that they reach 2 times `refreshMinutes`, set `refreshMinutes` (720 with midnights), and have the row {"kind": "clock", "origin": "inferred", "every": the minutes between 2 changes}');
     }
@@ -377,5 +378,19 @@ class UpdatesCheck {
     if (feed && !this.v.runtime.loadCalls.has("data")) {
       this.say(row?.kind ?? "routine", 'the iPhone puts data.json into the widget\'s storage under the key "data", and then runs load(). So load() reads it: `const d = storage.get("data", null)`');
     }
+  }
+  checkNewFeed() {
+    const { v, t0 } = this;
+    if (!isNewFed(v.input) || this.gets || this.clocks.some((one) => one.every < LEAST_STEP) || v.report.faults.some((fault) => fault.kind === "load"))
+      return;
+    if (!(this.asked >= FEED_RELOAD))
+      this.say(this.row("routine")?.kind, "set `refreshMinutes: " + FEED_RELOAD + "`. New data comes by a push, and iOS gives a widget only so many reloads a day");
+    for (const [s, label] of this.states)
+      for (const days of [1, 2]) {
+        const night = new Date(t0).setHours(24 * days, 0, 0, 0), [early, late, before, after] = [-HOUR - 1000, -HOUR + 1000, -1000, 1000].map((ms) => this.pictureAt(s, night + ms - t0)), isDrawn = (entry) => entry.at > night - 1000 && entry.at <= night + HOUR && entry.picture !== before;
+        if (early !== late || before === after || this.entriesAt(s, night - 2 * HOUR - t0).some(isDrawn))
+          continue;
+        return this.say(this.row("clock")?.kind, label + ' the picture changes at midnight, and `timeline` has no entry for it, so the day before can stay until the morning. Give `timeline` the entries of `midnights(ctx.now)` (start.js), and, with no clock row in minutes yet, add {"kind": "clock", "origin": "inferred", "every": 1440}');
+      }
   }
 }

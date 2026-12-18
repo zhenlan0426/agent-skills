@@ -197,7 +197,7 @@ A larger family adds a LAYER of information, never the small one made larger. sm
 
 ## Words
 - The fewest, but a stranger knows the subject in each family: the hero has words for what it counts or is of, unless real titles or the picture say it. A private matter (health): 1 broad word, no name. No name of Claude or of the source as a title. No instruction ("Tap to..."). No slogan, motto or cheer.
-- No "Updated ..." line. Only when `ctx.now` is more than 2 x refreshMinutes after the last good load: `Text({date, style: "relative"})` in the meta line.
+- No "Updated ..." line. Only over 2 x refreshMinutes after the last good load (a task: see ROUTINE): `Text({date, style: "relative"})` in the meta line.
 
 ## Controls
 - Each control that the request names is there from medium on, the main one in small too. Tasks, to-dos and checklists have a real tick or Done on each row, from medium on. No other button that writes (mark read, paid, send) unless asked. What looks tappable takes a tap: a state is colored words, not a filled pill. An open task has an EMPTY ring or box, a check only when done. Through a connector: only to-dos of a task app or list, with the word "Done", never a ring alone. From medium on, a button that writes through a connector has its verb in words ("Archive all 5", not "All 5"). An icon is optional, never in place of the verb. Close no issue, pull request, ticket or post unless asked. A control acts at once on what it stands beside: no select, then act.

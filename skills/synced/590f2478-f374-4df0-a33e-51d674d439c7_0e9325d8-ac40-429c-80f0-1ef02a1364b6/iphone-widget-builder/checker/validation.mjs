@@ -79,6 +79,7 @@ export class Validation {
     this.firstSaid = {};
     this.ran = new Set;
     this.afterTaps = [];
+    this.ageless = undefined;
     this.reach = {};
     this.seen = {};
   }

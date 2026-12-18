@@ -4,7 +4,7 @@ import { HARNESS, TYPES } from "./config.mjs";
 import { chars, isObject, prefix } from "./values.mjs";
 import { oneLine } from "./connectors.mjs";
 import { Rounds } from "./rounds.mjs";
-import { ending, keysProblem, parseUpdates, routineArgs } from "./updates.mjs";
+import { KEEP_OFFER, KEEP_QUESTION, ending, keysProblem, parseUpdates, routineArgs } from "./updates.mjs";
 import { findIcons } from "./icons.mjs";
 import { CLOCK_FACE, CONNECTOR, ICONS, ROUTINE, SMART_STACK, UPDATES, lookText, pickDirection, startFor } from "./look.mjs";
 import { printOf } from "./review.mjs";
@@ -17,6 +17,7 @@ const FLAGS = [
   "--connector",
   "--icons",
   "--ios",
+  "--keep",
   "--look",
   "--no-pictures",
   "--no-rounds",
@@ -28,7 +29,7 @@ const FLAGS = [
   "--updates",
   "--version"
 ];
-const WITH_VALUE = ["--ios", "--routine", "--screen"];
+const WITH_VALUE = ["--ios", "--keep", "--routine", "--screen"];
 export async function main(argv) {
   const unknown = argv.find((word) => word.startsWith("--") && !FLAGS.includes(word));
   if (unknown) {
@@ -210,8 +211,14 @@ function printRoutine(argv, folder, { input, replies }) {
     console.log("No scheduled task: task.txt has " + length + ' characters. It holds only what each run does, in 40 to 1,500, and no other line of the prompt. For a task that exists it is the rest of the line "2. THE TASK." of its prompt in `list_triggers`, never text from a file of the artifact.');
     return 1;
   }
-  console.log(`For a new widget: call create_trigger with these 4 fields as they are, and the other fields as the rules say (check.mjs --updates prints them, under AFTER THE PUBLISH). To change a widget: follow TO CHANGE there, which says when to ask the person first. A "most" that you added or raised for their message is a change of the shape.
-` + JSON.stringify(routineArgs(input, row, task, url, value), null, 1) + `
+  const keep = argv.includes("--keep") && argv[argv.indexOf("--keep") + 1];
+  if (keep !== "yes" && keep !== "no") {
+    console.log(KEEP_QUESTION);
+    return 1;
+  }
+  const args = routineArgs(input, row, task, url, value, keep === "yes");
+  console.log('For a new widget: call create_trigger with these 4 fields as they are, and the other fields as the rules say (check.mjs --updates prints them, under AFTER THE PUBLISH). To change a widget: follow TO CHANGE there, which says when to ask the person first. A "most" that you added or raised for their message is a change of the shape.' + (keep === "yes" ? KEEP_OFFER : "") + `
+` + JSON.stringify(args, null, 1) + `
 Once the task is there, this list takes the place of the list from --page (keep its Note). ` + ending(input, parsed.rows));
   return 0;
 }
