@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -97,6 +98,11 @@ def main():
     with open(ROOT / "calls.log", "a") as f:
         f.write(json.dumps(args) + "\n")
     cmd, rest = args[0], args[1:]
+    if os.environ.get("FAKE_COLAB_CHECK_SHIM"):
+        import sitecustomize
+        with open(ROOT / "shim.log", "a") as f:
+            f.write(json.dumps([cmd, sitecustomize.__file__, os.environ["PYTHONPATH"],
+                                socket.getaddrinfo.__module__]) + "\n")
     s = opt(rest, "-s")
     if cmd == "version":
         print("Version: 0.7.4")
@@ -116,6 +122,11 @@ def main():
             f.write(f"{s} {vm}\n")
         print(f"[colab] Creating session '{s}'...")
     elif cmd == "sessions":
+        once = ROOT / "dns-failure"
+        if os.environ.get("FAKE_COLAB_DNS_ONCE") and not once.exists():
+            once.touch()
+            print("Temporary failure in name resolution", file=sys.stderr)
+            sys.exit(1)
         m = {k: v for k, v in names().items() if (ROOT / "vms" / v).exists()}
         MAP.write_text(json.dumps(m))  # prune, like sync_sessions
         by_vm = {v: k for k, v in m.items()}
@@ -152,6 +163,18 @@ def main():
             if path.is_dir():
                 raise IsADirectoryError(f"Cannot download a directory: {src}")
             data = path.read_bytes()
+            stall = os.environ.get("FAKE_COLAB_STALL_DOWNLOAD")
+            once = ROOT / "stalled-download"
+            if stall == "always" or (stall == "once" and not once.exists()):
+                once.write_text(str(os.getpid()))
+                Path(dst).write_bytes(data[:len(data) // 2])
+                time.sleep(3600)
+            if os.environ.get("FAKE_COLAB_SLOW_DOWNLOAD"):
+                with open(dst, "wb") as f:
+                    for start in range(0, len(data), 100):
+                        f.write(data[start:start + 100])
+                        f.flush()
+                        time.sleep(0.05)
             if os.environ.get("FAKE_COLAB_DOWNLOAD_FAIL"):
                 with open(dst, "wb") as f:
                     f.write(data[: len(data) // 2])
@@ -178,9 +201,25 @@ def main():
             stdout=subprocess.DEVNULL, start_new_session=True)
         (vm / "workers").mkdir(exist_ok=True)
         (vm / "workers" / str(worker.pid)).touch()
+        drop = os.environ.get("FAKE_COLAB_CLIENT_DROP")
+        control = ROOT / "drop-client"
+        if drop:
+            listener = socket.socket()
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            connection = socket.create_connection(listener.getsockname())
+            peer, _ = listener.accept()
+            listener.close()
         deadline = time.time() + float(opt(rest, "--timeout", "30"))
         pos = 0
         while True:
+            if drop and control.exists():
+                control.unlink()
+                connection.close()
+                peer.close()
+                if drop == "exit":
+                    sys.exit(1)
+                time.sleep(3600)
             done = cell.with_suffix(".done").exists()
             with open(out) as f:
                 f.seek(pos)

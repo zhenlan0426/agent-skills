@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 import runpy
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -93,6 +94,125 @@ class CgpuTest(unittest.TestCase):
                 return
             time.sleep(0.2)
         self.fail("condition not met")
+
+    def test_resolution_modes(self):
+        order = runpy.run_path(str(CGPU.with_name("netshim") / "sitecustomize.py"))["address_order"]
+        a, b, c = (socket.AF_INET6, "a"), (socket.AF_INET, "b"), (socket.AF_INET, "c")
+        self.assertEqual(order([a, b, c], "prefer4"), [b, c, a])
+        self.assertEqual(order([a], "prefer4"), [a])
+        self.assertEqual(order([a, b, c], "4"), [b, c])
+        self.assertEqual(order([a, b, c], "6"), [a])
+        self.assertEqual(order([a, b, c], "system"), [a, b, c])
+        with self.assertRaises(socket.gaierror):
+            order([a], "4")
+
+    def test_all_colab_paths_receive_shim_and_chain_original_sitecustomize(self):
+        original = self.tmp / "original"
+        original.mkdir()
+        marker = self.tmp / "original-ran"
+        (original / "sitecustomize.py").write_text(
+            f"from pathlib import Path\nPath({str(marker)!r}).touch()\n")
+        self.env.update(FAKE_COLAB_CHECK_SHIM="1", PYTHONPATH=str(original), CGPU_IP="prefer4")
+        self.cgpu("up", "s", "cpu")
+        local = self.tmp / "payload"
+        local.write_bytes(b"content")
+        self.cgpu("push", "s", str(local))
+        self.cgpu("start", "s", "--", "true")
+        self.cgpu("wait", "s", "--poll", "1")
+        self.cgpu("down", "s")
+        shim = CGPU.with_name("netshim") / "sitecustomize.py"
+        seen = set()
+        for line in (self.fake / "shim.log").read_text().splitlines():
+            command, loaded, path, getaddrinfo_module = json.loads(line)
+            if command == "_kernel":
+                continue
+            seen.add(command)
+            self.assertEqual(loaded, str(shim))
+            self.assertEqual(path.split(os.pathsep), [str(shim.parent), str(original)])
+            self.assertEqual(getaddrinfo_module, "sitecustomize")
+        self.assertGreaterEqual(seen, {"new", "exec", "download", "upload", "stop", "sessions", "usage"})
+        self.assertTrue(marker.exists())
+
+    def supervisor_alive(self, job):
+        return runpy.run_path(str(CGPU))["client_alive"](job)
+
+    def exercise_supervisor(self, drop, finish):
+        self.cgpu("up", "s", "cpu")
+        release = self.tmp / "finish-job"
+        script = "import pathlib,sys,time\nwhile not pathlib.Path(sys.argv[1]).exists(): time.sleep(.05)"
+        self.env.update(FAKE_COLAB_CLIENT_DROP=drop, CGPU_CLIENT_POLL="0.2",
+                        CGPU_CLIENT_MISSES="3", CGPU_NET_BACKOFF="0.05")
+        self.cgpu("start", "s", "--", sys.executable, "-c", script, str(release))
+        job = self.record()
+        self.assertTrue(self.supervisor_alive(job))
+        log = self.tmp / "home/.cache/cgpu" / f"s-{job['id']}.client.log"
+        count = len(self.calls())
+        time.sleep(0.8)
+        self.assertEqual(len(self.calls()), count, log.read_text())
+        (self.fake / "drop-client").touch()
+        self.wait_for(lambda: "launched replacement" in log.read_text())
+        self.assertRegex(log.read_text(), r"\[\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\]")
+        if drop == "hang":
+            self.assertIn("had no established TCP connection", log.read_text())
+            self.assertIn("killing exec client", log.read_text())
+        else:
+            self.assertIn("exited with status 1", log.read_text())
+        if finish == "finish":
+            release.touch()
+            self.cgpu("wait", "s", "--poll", "1")
+        elif finish == "down":
+            # Let the fake remote worker exit even if its VM directory disappears.
+            try:
+                self.cgpu("down", "s")
+            finally:
+                release.touch()
+        else:
+            self.cgpu("kill", "s")
+        self.wait_for(lambda: not self.supervisor_alive(job))
+        self.assertEqual(log.read_text().count("launched replacement"), 1)
+
+    def test_supervisor_reattaches_after_exit_and_stops_on_completion(self):
+        self.exercise_supervisor("exit", "finish")
+
+    def test_supervisor_reattaches_after_losing_tcp_and_stops_on_kill(self):
+        self.exercise_supervisor("hang", "kill")
+
+    def test_down_stops_supervisor(self):
+        self.exercise_supervisor("exit", "down")
+
+    def test_dns_failure_retried(self):
+        self.cgpu("ls", env={"FAKE_COLAB_DNS_ONCE": "1", "CGPU_NET_BACKOFF": "0"})
+        self.assertEqual([c[0] for c in self.calls()], ["sessions", "sessions", "usage"])
+
+    def test_download_stall_retry_and_error(self):
+        ckpt = self.pull_setup()
+        local = self.tmp / "last.pt"
+        opts = {"CGPU_TRANSFER_STALL": "0.3", "CGPU_NET_BACKOFF": "0", "CGPU_NET_TRIES": "2"}
+        self.cgpu("pull", "s", "/content/ckpt/last.pt", str(local),
+                  env=opts | {"FAKE_COLAB_STALL_DOWNLOAD": "once"})
+        self.assertEqual(local.read_bytes(), (ckpt / "last.pt").read_bytes())
+        self.assertEqual([c[0] for c in self.calls()].count("download"), 2)
+        stall_pid = int((self.fake / "stalled-download").read_text())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(stall_pid, 0)
+        r = self.cgpu("pull", "s", "/content/ckpt/last.pt", str(local), ok=False,
+                      env=opts | {"FAKE_COLAB_STALL_DOWNLOAD": "always"})
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("download failed (session gone?", r.stderr)
+        self.assertEqual(local.read_bytes(), (ckpt / "last.pt").read_bytes())
+        self.assertEqual([c[0] for c in self.calls()].count("download"), 4)
+
+    def test_download_progress_resets_stall_deadline(self):
+        self.pull_setup()
+        self.cgpu("pull", "s", "/content/ckpt/last.pt", str(self.tmp / "last.pt"),
+                  env={"FAKE_COLAB_SLOW_DOWNLOAD": "1", "CGPU_TRANSFER_STALL": "0.2"})
+        self.assertEqual([c[0] for c in self.calls()].count("download"), 1)
+
+    def test_not_found_downloads_are_not_retried(self):
+        self.pull_setup()
+        for session in ("s", "missing"):
+            self.cgpu("pull", session, "/content/missing", str(self.tmp / "last.pt"), ok=False)
+        self.assertEqual([c[0] for c in self.calls()].count("download"), 2)
 
     # ------------------------------------------------------------- setup
 

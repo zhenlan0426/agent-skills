@@ -40,7 +40,15 @@ The command contract shared with mgpu (Modal) is references/helper-contract.md.
 
 Env: CGPU_AUTH (default oauth2) is passed as `colab --auth=...`;
      CGPU_START_WAIT (default 180) is how long `start` waits for the job to leave
-     the kernel's queue.
+     the kernel's queue;
+     CGPU_IP=prefer4 (default) keeps IPv6 as fallback. Use 4 or 6 for a single
+     address family, or system for the platform's resolver order. Default mode
+     uses CGPU_CONNECT_TIMEOUT (10s) per TCP address;
+     CGPU_CALL_TIMEOUT (180s) bounds short calls; CGPU_TRANSFER_STALL (300s)
+     bounds time without transfer progress; CGPU_NET_TRIES (3) and
+     CGPU_NET_BACKOFF (2s) control retries;
+     CGPU_CLIENT_POLL (60s) and CGPU_CLIENT_MISSES (3) control the local
+     attachment checks; CGPU_EXEC_GRACE (60s) is the local exec watchdog grace.
 """
 import argparse
 from contextlib import redirect_stdout
@@ -50,6 +58,8 @@ import json
 import os
 import re
 import shlex
+import signal
+import socket
 import subprocess
 import sys
 import tarfile
@@ -67,7 +77,14 @@ GPUS = {"T4", "L4", "G4", "A100", "H100"}
 STATE_DIR = Path.home() / ".cache" / "cgpu"
 REMOTE_ROOT = "/content/.cgpu"
 OWNER_FILE = "/content/.cgpu-session-owner"
-ENVSETUP = Path(__file__).resolve().parent / "envsetup"
+SCRIPT = Path(__file__).resolve()
+ENVSETUP = SCRIPT.with_name("envsetup")
+CALL_TIMEOUT = float(os.environ.get("CGPU_CALL_TIMEOUT", 180))
+TRANSFER_STALL = float(os.environ.get("CGPU_TRANSFER_STALL", 300))
+NET_TRIES = max(1, int(os.environ.get("CGPU_NET_TRIES", 3)))
+NET_BACKOFF = float(os.environ.get("CGPU_NET_BACKOFF", 2))
+CLIENT_POLL = float(os.environ.get("CGPU_CLIENT_POLL", 60))
+CLIENT_MISSES = max(1, int(os.environ.get("CGPU_CLIENT_MISSES", 3)))
 PUSH_EXCLUDED = {'.git', '.venv', 'venv', 'node_modules', '__pycache__', '.pytest_cache',
                  '.mypy_cache', '.ipynb_checkpoints', '.kaggle', '.ssh', '.aws', '.cache',
                  '.env', '.envrc', '.netrc', 'kaggle.json', 'access_token', 'credentials.json'}
@@ -110,10 +127,86 @@ def die(msg, code=1):
     sys.exit(code)
 
 
-def colab(*args, capture=False, check=True, stdin=None, **kw):
-    cmd = ["colab", f"--auth={AUTH}", *args]
-    r = subprocess.run(cmd, text=True, input=stdin,
-                       capture_output=capture, **kw)
+def colab_env():
+    env = os.environ.copy()
+    paths = [str(SCRIPT.with_name("netshim"))]
+    if env.get("PYTHONPATH"):
+        paths.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(paths)
+    return env
+
+
+def colab_command(*args):
+    return ["colab", f"--auth={AUTH}", *args]
+
+
+def temporary_dns_error(output):
+    return "temporary failure in name resolution" in output.lower()
+
+
+def transfer_wait(p, progress, destination):
+    last = time.monotonic()
+    seen = progress.stat().st_mtime_ns, 0
+    while True:
+        try:
+            return p.communicate(timeout=min(1, TRANSFER_STALL))
+        except subprocess.TimeoutExpired:
+            size = destination.stat().st_size if destination and destination.exists() else 0
+            current = progress.stat().st_mtime_ns, size
+            now = time.monotonic()
+            if current != seen:
+                seen, last = current, now
+            elif now - last >= TRANSFER_STALL:
+                raise
+
+
+def colab(*args, capture=False, check=True, stdin=None, timeout=None):
+    cmd = colab_command(*args)
+    transfer = args[0] in ("upload", "download") and timeout is None
+    destination = Path(args[-1]) if transfer and args[0] == "download" else None
+    limit = CALL_TIMEOUT if timeout is None else min(CALL_TIMEOUT, timeout)
+    # An uncertain allocation may already have created a billable VM. A
+    # console command can also have already run. Never replay those timeouts.
+    tries = 1 if args[0] in ("new", "console") else NET_TRIES
+    with tempfile.TemporaryDirectory(prefix="cgpu-net-") as tmp:
+        progress = Path(tmp) / "progress"
+        env = colab_env()
+        if transfer:
+            env["_CGPU_TRANSFER_PROGRESS"] = str(progress)
+        for attempt in range(tries):
+            if transfer:
+                progress.touch()
+            with subprocess.Popen(cmd, text=True, env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE,
+                                  stdin=subprocess.PIPE if stdin is not None else None) as p:
+                timed_out = False
+                try:
+                    if transfer:
+                        out, err = transfer_wait(p, progress, destination)
+                    else:
+                        out, err = p.communicate(stdin, timeout=limit)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+                    out, err = p.communicate()
+                    timed_out = True
+                    bound = f"stalled for {TRANSFER_STALL:g}s" if transfer else f"timed out after {limit:g}s"
+                    err += f"[cgpu] colab {args[0]} {bound}; killed it\n"
+                except BaseException:
+                    p.kill()
+                    p.wait()
+                    raise
+            r = subprocess.CompletedProcess(cmd, 1 if timed_out else p.returncode, out, err)
+            output = out + err
+            missing = "File or directory not found" in output or re.search(r"Session '[^']+' not found", output)
+            retry = not missing and (timed_out or (r.returncode and temporary_dns_error(output)))
+            if not retry or attempt + 1 == tries:
+                break
+            if destination and timed_out:
+                destination.unlink(missing_ok=True)
+            time.sleep(NET_BACKOFF * 2 ** attempt)
+    if not capture:
+        sys.stdout.write(r.stdout)
+        sys.stderr.write(r.stderr)
     if check and r.returncode != 0:
         if capture:
             sys.stderr.write(r.stdout + r.stderr)
@@ -124,7 +217,7 @@ def colab(*args, capture=False, check=True, stdin=None, **kw):
 # `colab exec --timeout` bounds the cell, not the client: after "Connection was
 # lost" one client hung 20+ min past a 120s timeout (2026-11-28). A watchdog
 # kills the client this long after --timeout.
-EXEC_GRACE = 60
+EXEC_GRACE = float(os.environ.get("CGPU_EXEC_GRACE", 60))
 
 
 def exec_py(session, code, timeout="600", check=True):
@@ -141,9 +234,9 @@ def exec_py(session, code, timeout="600", check=True):
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
         f.write(f"_cgpu_rc = 0\n{code}\nprint({mark!r} + str(_cgpu_rc))\n")
     try:
-        p = subprocess.Popen(["colab", f"--auth={AUTH}", "exec", "-s", session,
-                              "--timeout", timeout, "-f", f.name],
-                             stdout=subprocess.PIPE, text=True)
+        p = subprocess.Popen(colab_command("exec", "-s", session,
+                                           "--timeout", timeout, "-f", f.name),
+                             env=colab_env(), stdout=subprocess.PIPE, text=True)
         watchdog = threading.Timer(float(timeout) + EXEC_GRACE, p.kill)
         watchdog.daemon = True
         watchdog.start()
@@ -169,10 +262,17 @@ def exec_py(session, code, timeout="600", check=True):
     return rc
 
 
-def download(session, remote, local):
+class DownloadFailure(SystemExit):
+    def __init__(self, message, *, gone=False):
+        super().__init__(3)
+        self.gone = gone
+        print(f"cgpu: {message}", file=sys.stderr)
+
+
+def download(session, remote, local, *, timeout=None):
     """`colab download`. Returns None on success, "missing" or "directory" for
     those two remote conditions, and dies on anything else."""
-    r = colab("download", "-s", session, remote, str(local), capture=True, check=False)
+    r = colab("download", "-s", session, remote, str(local), capture=True, check=False, timeout=timeout)
     if r.returncode == 0:
         return None
     out = r.stdout + r.stderr
@@ -185,15 +285,16 @@ def download(session, remote, local):
         return "directory"
     sys.stderr.write(out)
     if f"Session '{session}' not found" in out:
-        die(f"session '{session}' is gone (VM stopped or reclaimed); see `cgpu ls`", 3)
-    die("download failed (session gone? try `cgpu ls`)", 3)
+        raise DownloadFailure(f"session '{session}' is gone (VM stopped or reclaimed); see `cgpu ls`", gone=True)
+    raise DownloadFailure("download failed (session gone? try `cgpu ls`)")
 
 
 def download_text(session, remote):
     """Return the remote file's text, or None if it does not exist."""
     with tempfile.TemporaryDirectory() as d:
         local = os.path.join(d, "f")
-        if download(session, remote, local) == "missing":
+        timeout = None if remote.endswith("/log") else CALL_TIMEOUT
+        if download(session, remote, local, timeout=timeout) == "missing":
             return None
         return Path(local).read_text(errors="replace")
 
@@ -212,8 +313,10 @@ def job_file(session):
 
 
 def load_job(session):
-    p = job_file(session)
-    return json.loads(p.read_text()) if p.exists() else None
+    try:
+        return json.loads(job_file(session).read_text())
+    except FileNotFoundError:
+        return None
 
 
 def save_job(session, job):
@@ -512,26 +615,13 @@ def cmd_push(a):
             colab("rm", "-s", a.session, remote_tgz, capture=True, check=False)
 
 
-def upload_part(session, local, remote, tries=3, timeout=180):
-    """One `colab upload` with a deadline: a 40MB part takes ~6s, but one hung
-    for 25 min without an error (2026-10-31), and a retry then took seconds."""
-    for attempt in range(1, tries + 1):
-        try:
-            colab("upload", "-s", session, str(local), remote, capture=True, timeout=timeout)
-            return
-        except subprocess.TimeoutExpired:
-            print(f"[cgpu]   upload stalled for {timeout}s (attempt {attempt}/{tries}); retrying",
-                  file=sys.stderr)
-    die(f"upload of {local} kept stalling; check `cgpu ls` and retry")
-
-
 def upload(session, local, remote):
     """`colab upload`, split into parts: the runtime proxy drops uploads
     somewhere between 50 and 100 MB (downloads have no such limit)."""
     size = local.stat().st_size
     print(f"[cgpu] uploading {local.name} ({size / 1e6:.1f} MB, ~7 MB/s) -> {remote}")
     if size <= CHUNK:
-        upload_part(session, local, remote)
+        colab("upload", "-s", session, str(local), remote, capture=True)
         return
     parts = []
     try:
@@ -541,7 +631,7 @@ def upload(session, local, remote):
                 part.write_bytes(chunk)
                 rpart = f"/tmp/cgpu-part-{uuid.uuid4().hex[:8]}"
                 parts.append(rpart)
-                upload_part(session, part, rpart)
+                colab("upload", "-s", session, str(part), rpart, capture=True)
                 print(f"[cgpu]   {f.tell() / 1e6:.0f}/{size / 1e6:.0f} MB")
         exec_py(session, f"import os\nos.makedirs(os.path.dirname({remote!r}) or '.',"
                 f"exist_ok=True)\nwith open({remote!r},'wb') as out:\n"
@@ -595,6 +685,185 @@ def cmd_setup(a):
         die(f"setup failed (exit {rc}); its reason is in the output above", rc)
 
 
+def established_tcp(pid):
+    """True/False when procfs can report socket state, otherwise None."""
+    proc = Path("/proc") / str(pid)
+    try:
+        inodes = set()
+        for fd in (proc / "fd").iterdir():
+            try:
+                target = os.readlink(fd)
+            except FileNotFoundError:
+                continue  # this descriptor closed during the scan
+            if target.startswith("socket:["):
+                inodes.add(target[8:-1])
+        for name in ("tcp", "tcp6"):
+            table = proc / "net" / name
+            try:
+                rows = table.read_text().splitlines()[1:]
+            except FileNotFoundError:
+                if name == "tcp6" and (proc / "net" / "tcp").exists():
+                    continue  # IPv6 may be disabled in the kernel
+                return None
+            for row in rows:
+                fields = row.split()
+                if fields[3] == "01" and fields[9] in inodes:
+                    return True
+        return False
+    except (OSError, IndexError):
+        return None
+
+
+def supervise(session, jid, cell, handshake, probe=established_tcp):
+    def event(message):
+        print(f"[{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}] {message}")
+
+    def interrupt(*_):
+        raise SystemExit(0)
+
+    def launch(path, *, attachment=False):
+        env = colab_env()
+        if attachment:
+            env["_CGPU_ATTACH_TIMEOUT"] = LONG
+        return subprocess.Popen(colab_command("exec", "-s", session, "--timeout", LONG,
+                                               "-f", str(path)),
+                                env=env, stdin=subprocess.DEVNULL)
+
+    def stop_client():
+        if client is not None and client.poll() is None:
+            event(f"killing exec client pid {client.pid}")
+            client.kill()
+            client.wait()
+
+    # Interrupt blocking checks too. colab() reaps its subprocess on exit.
+    signal.signal(signal.SIGTERM, interrupt)
+    handshake.setblocking(False)
+    client = None
+    orphaned = False
+    misses = failures = 0
+    notified = replacement = False
+    try:
+        client = launch(cell)
+        event(f"launched original exec client pid {client.pid}")
+        deadline = time.monotonic() + float(LONG) + EXEC_GRACE
+        next_probe = time.monotonic() + CLIENT_POLL
+        while True:
+            job = load_job(session)
+            if not job or job["id"] != jid or job.get("killed") or job["state"] == "cancelled":
+                return
+            now = time.monotonic()
+            if job["state"] == "submitting" and not orphaned:
+                try:
+                    request = handshake.recv(1)
+                    orphaned = request == b""
+                    if request == b"!":
+                        stop_client()
+                except BlockingIOError:
+                    pass
+                rc = client.poll()
+                if rc is not None and not notified:
+                    event(f"original exec client exited with status {rc} during start")
+                    try:
+                        handshake.sendall(str(rc).encode())
+                    except BrokenPipeError:
+                        orphaned = True
+                    notified = True
+                if not orphaned:
+                    time.sleep(min(0.1, CLIENT_POLL))
+                    continue
+
+            if client is not None:
+                rc = client.poll()
+                if rc is None and now < deadline:
+                    if now >= next_probe:
+                        misses = misses + 1 if probe(client.pid) is False else 0
+                        next_probe = now + CLIENT_POLL
+                        if misses == 0:
+                            failures = 0
+                    if misses < CLIENT_MISSES:
+                        try:
+                            client.wait(timeout=max(0, min(next_probe, deadline) - now))
+                        except subprocess.TimeoutExpired:
+                            pass
+                        continue
+                    event(f"exec client pid {client.pid} had no established TCP connection "
+                          f"for {misses} checks")
+                elif rc is None:
+                    event(f"exec client pid {client.pid} exceeded its watchdog deadline")
+                else:
+                    event(f"exec client pid {client.pid} exited with status {rc}")
+                    if rc == 0 and replacement:
+                        event("queued attachment cell finished; stopping supervisor")
+                        return
+                stop_client()
+                client = None
+
+            if failures:
+                time.sleep(min(60, NET_BACKOFF * 2 ** min(failures - 1, 10)))
+            failures += 1
+            try:
+                kind, _ = job_state(session, job)
+            except DownloadFailure as error:
+                if error.gone:
+                    event("session is gone; stopping supervisor")
+                    return
+                event("job status unavailable; will retry")
+                continue
+            if kind != "running":
+                event(f"job is {kind}; stopping supervisor")
+                return
+
+            # The old cell owns the job. This cell only holds the connection
+            # while queued behind it, even if the replacement disconnects too.
+            with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
+                f.write("print('cgpu attachment complete')\n")
+            attachment = Path(f.name)
+            try:
+                event(f"reattaching to job {jid}")
+                client = launch(attachment, attachment=True)
+                replacement = True
+                event(f"launched replacement exec client pid {client.pid}")
+                # The CLI must read the file before it can attach. Keep it
+                # until the next attempt or supervisor exit (see finally).
+                cell.unlink(missing_ok=True)
+                cell = attachment
+            except OSError as error:
+                attachment.unlink(missing_ok=True)
+                event(f"reattach failed: {error}")
+                continue
+            misses = 0
+            next_probe = time.monotonic() + CLIENT_POLL
+            deadline = time.monotonic() + float(LONG) + EXEC_GRACE
+    finally:
+        stop_client()
+        cell.unlink(missing_ok=True)
+        handshake.close()
+
+
+def is_supervisor(pid, jid):
+    argv = (Path("/proc") / str(pid) / "cmdline").read_bytes().split(b"\0")
+    return (argv[1:3] == [os.fsencode(SCRIPT), b"_supervise"]
+            and argv[4:5] == [os.fsencode(jid)])
+
+
+def stop_supervisor(job):
+    if not job or not (pid := job.get("supervisor_pid")):
+        return
+    try:
+        with_pid = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return
+    try:
+        # The record survives exits and reboots. Only signal this job's
+        # supervisor, even if an unrelated process now has its recorded PID.
+        if is_supervisor(pid, job["id"]):
+            signal.pidfd_send_signal(with_pid, signal.SIGTERM)
+    except (FileNotFoundError, ProcessLookupError):
+        pass
+    finally:
+        os.close(with_pid)
+
+
 def cmd_start(a):
     if not a.cmd:
         die("usage: cgpu start SESSION [--cwd DIR] -- CMD [ARGS...]")
@@ -609,6 +878,7 @@ def cmd_start(a):
                 f"session): `cgpu wait {a.session}` or `cgpu kill {a.session}` first")
         if kind == "lost" and not prev.get("killed"):
             die(lost_msg(a.session, prev) + "; then start again")
+    stop_supervisor(prev)
     command = shlex.join(a.cmd)
     jid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
     jdir = f"{REMOTE_ROOT}/{jid}"
@@ -672,43 +942,51 @@ _put('status.json', json.dumps(status))
     # Recorded before dispatch: from here on the cell may run whatever happens
     # to this process, and the next `start` settles a record left "submitting".
     save_job(a.session, job)
-    with open(client_log, "w") as out:
-        client = subprocess.Popen(
-            ["colab", f"--auth={AUTH}", "exec", "-s", a.session,
-             "--timeout", LONG, "-f", f.name],
-            stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
-    failure = None
+    parent, child = socket.socketpair()
+    parent.setblocking(False)
     try:
-        deadline = time.time() + START_WAIT
+        with child, open(client_log, "w") as out:
+            supervisor = subprocess.Popen(
+                [sys.executable, str(SCRIPT), "_supervise", a.session, jid,
+                 f.name, str(child.fileno())], pass_fds=(child.fileno(),),
+                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                start_new_session=True)
+    except BaseException:
+        parent.close()
+        os.unlink(f.name)
+        raise
+    job["supervisor_pid"] = supervisor.pid
+    save_job(a.session, job)
+    failure = None
+    with parent:
+        deadline = time.monotonic() + START_WAIT
         while True:  # a claim or status proves the job left the kernel queue
-            # Read the client's state before the VM's: a fast job may finish
-            # (and its client exit 0) between two polls.
-            exited = client.poll() is not None
+            try:
+                reported = parent.recv(64)
+            except BlockingIOError:
+                reported = None
+            rc = int(reported) if reported else supervisor.poll()
             if (download_text(a.session, jdir + "/claim") is not None
                     or job_status(a.session, job) is not None):
                 job["state"] = "started"
                 save_job(a.session, job)
                 break
-            if exited:
+            if rc is not None:
                 failure = (f"exec client exited before the job started (exit "
-                           f"{client.returncode}); see {client_log}")
+                           f"{rc}); see {client_log}")
                 break
-            if time.time() >= deadline:
+            if time.monotonic() >= deadline:
                 failure = (f"job did not start within {START_WAIT}s (kernel busy?); "
                            f"see {client_log}")
                 break
             time.sleep(2)
         if failure:
-            client.terminate()
+            try:
+                parent.sendall(b"!")
+            except BrokenPipeError:
+                pass
             if settle(a.session, job) == "cancelled":
                 die(failure + ". It was cancelled and will not run later")
-        else:
-            # Keep the client attached (its own session, so it outlives cgpu): Colab
-            # reclaimed VMs whose busy kernel had no client. It exits with the cell.
-            job["client_pid"] = client.pid
-            save_job(a.session, job)
-    finally:
-        os.unlink(f.name)
     st = job_status(a.session, job)
     if st and st["error"]:
         die(f"job {jid}: {st['error']}", st["rc"])
@@ -717,12 +995,16 @@ _put('status.json', json.dumps(status))
 
 
 def client_alive(job):
-    pid = job.get("client_pid")
+    pid = job.get("supervisor_pid", job.get("client_pid"))
     if pid is None:
         return True  # started by a cgpu that detached its client: unknown
     try:
+        if job.get("supervisor_pid"):
+            return is_supervisor(pid, job["id"])
         os.kill(pid, 0)
-    except ProcessLookupError:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        return stat.rsplit(")", 1)[1].split()[0] != "Z"
+    except (ProcessLookupError, FileNotFoundError):
         return False
     except PermissionError:
         pass
@@ -807,18 +1089,22 @@ def wait_for_status(session, job, timeout):
 
 
 def cmd_kill(a):
+    lock = session_lock(a.session)  # noqa: F841
     job = current_job(a.session)
     kind, status = job_state(a.session, job)
     if kind == "finished":
+        stop_supervisor(job)
         print(f"[cgpu] job {job['id']} already finished (exit={status['rc']})")
         return
     if kind == "cancelled":
+        stop_supervisor(job)
         print(f"[cgpu] job {job['id']} was cancelled before it started")
         return
     pid = download_text(a.session, job["dir"] + "/pid")
     if pid is None:
         status = wait_for_status(a.session, job, 1)
         if status is not None:
+            stop_supervisor(job)
             print(f"[cgpu] job {job['id']} already finished (exit={status['rc']})")
             return
         die("job has no pid file yet")
@@ -845,6 +1131,7 @@ def cmd_kill(a):
         status = wait_for_status(a.session, job, 1)
     job["killed"] = True  # lets `start` proceed past a lost job
     save_job(a.session, job)
+    stop_supervisor(job)
     if status is not None:
         how = f"finished before {step}" if gone else (
             "required SIGKILL" if step == "SIGKILL" else "stopped after SIGTERM")
@@ -907,6 +1194,7 @@ def cmd_sh(a):
 def cmd_down(a):
     lock = session_lock(a.session)  # noqa: F841 (held until exit)
     colab("stop", "-s", a.session)
+    stop_supervisor(load_job(a.session))
     job_file(a.session).unlink(missing_ok=True)
     colab("usage")
 
@@ -938,6 +1226,10 @@ def cmd_info(a):
 
 
 def main():
+    if sys.argv[1:2] == ["_supervise"]:
+        session, jid, cell, fd = sys.argv[2:]
+        supervise(session, jid, Path(cell), socket.socket(fileno=int(fd)))
+        return
     p = argparse.ArgumentParser(prog="cgpu", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="c", required=True)

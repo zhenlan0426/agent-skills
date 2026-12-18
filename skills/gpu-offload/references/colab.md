@@ -10,6 +10,31 @@ below). It wraps `colab --auth=oauth2 ...`. `cgpu --help` lists commands, and
 lines are the shared [helper-contract.md](helper-contract.md), the same as
 Modal's `mgpu`; this file covers what is specific to Colab.
 
+## Network recovery
+
+`cgpu` prepends its network shim to `PYTHONPATH` for every Colab CLI process.
+`CGPU_IP=prefer4` (default) tries IPv4 first and keeps IPv6 as fallback.
+`CGPU_IP=4` and `6` restrict DNS results to that family. `CGPU_IP=system`
+keeps the system's address order. In default mode the TCP connect budget is
+10 seconds per address for Requests and websocket-client
+(`CGPU_CONNECT_TIMEOUT`).
+
+Short calls have a 180-second wall-clock limit (`CGPU_CALL_TIMEOUT`).
+Transfers have a 300-second inactivity limit (`CGPU_TRANSFER_STALL`).
+Colab CLI 0.7.4 buffers and decodes download responses before writing them,
+so the shim reports HTTP body progress during downloads and uploads. Local
+file growth also counts as download progress. A timeout kills the CLI
+process and retryable failures get up to three attempts (`CGPU_NET_TRIES`)
+with exponential backoff starting at two seconds (`CGPU_NET_BACKOFF`).
+Missing sessions and files fail immediately. Temporary DNS lookup failures
+can be retried in-process even for commands such as allocation or arbitrary
+cell execution, where replaying an uncertain timeout could repeat the action.
+
+The attachment probe interval and consecutive misses are configurable with
+`CGPU_CLIENT_POLL` and `CGPU_CLIENT_MISSES`. A TCP socket can stay established
+during a silent network failure, so the probe detects a disconnected socket
+once Linux or the client observes the loss.
+
 ## Before starting
 
 - `cgpu ls` shows live sessions and the compute-unit balance. If it errors with
@@ -86,15 +111,18 @@ cgpu down job1                                 # always, once results are safe (
   ([contract](helper-contract.md#commands)):
   `cgpu sh job1 -- bash -c 'nvidia-smi | head -5'`.
 
-- **The exec client stays attached.** `start` leaves the local `colab exec`
-  client running in its own process session until the job's cell ends (it uses
-  about one local CPU core). On 2026-10-31 two G4 VMs whose job had a detached
-  client vanished with no message about 25 minutes into the job (about 30
-  minutes after `up`), losing both runs. The rerun with the client attached
-  survived a 57-minute job and more than 4 hours of session. Don't kill that
-  client process. Keep the local machine and agent session alive for the whole
-  job. If `cgpu logs` warns that the client is gone, get checkpoints off the VM
-  at once.
+- **The exec client stays attached.** `start` launches a detached local
+  supervisor in the caller's cgroup. It checks the exec process and its Linux
+  TCP sockets every 60 seconds. An exit or three consecutive checks without
+  an established socket trigger a job status check and, if the job is running,
+  a fresh client with a harmless cell queued behind the job. The supervisor
+  uses local checks while the attachment looks healthy and treats an
+  unreadable socket table as unknown. It logs detection and reattachment to
+  `~/.cache/cgpu/<session>-<job>.client.log` and exits after the job ends or
+  after `kill` or `down`. The exec client uses about one local CPU core.
+  On 2026-10-31 two G4 VMs vanished about 25 minutes after their job lost
+  its attached client. A driver unit stopping also stops its supervisor, so
+  keep the unit alive for the duration of the job.
 - **Long jobs:** `start` returns once the job is running. Don't block a turn on
   `wait` for longer than your tool timeout. `cgpu wait --timeout SECS` gives up
   after SECS with exit 124 and leaves the job running. In Claude Code, run
@@ -255,16 +283,11 @@ learned:
   large `pull` runs. Retry it. Then check that the command took effect: a `git
   commit` sent through `sh` once failed silently, and the next step refused on a
   dirty tree.
-- **`sh` can hang forever after "Connection was lost", with the VM billing.**
-  On 2026-11-21 a `cgpu sh` (a `git clone`, first exec on a fresh G4) printed
-  the error and then sat for over 30 minutes without exiting, despite its
-  internal exec timeout; the command never ran on the VM. About 4.6 CU were
-  wasted, partly because setup was chained in one blocking Bash call (sh &&
-  secrets && setup) with a 30-minute tool timeout, so nothing surfaced. Wrap
-  every pre-job `sh` and `push` in a local `timeout` (`timeout 300 cgpu sh ...`;
-  longer only for `setup`), run each step as its own call, and on a timeout
-  kill the local client, probe with a short `sh` (`ls`), and retry: the probe
-  and retry worked at once.
+- On 2026-11-21 a `git clone` through `cgpu sh` on a fresh G4 printed
+  "Connection was lost" and the CLI stayed alive past its internal exec
+  timeout. The local watchdog now kills that CLI process at the requested
+  `sh --timeout` plus `CGPU_EXEC_GRACE` (60 seconds by default). Check whether
+  the remote command took effect before rerunning it.
 
 - `cgpu logs` shows the job's own output. The attached client's output is in
   `~/.cache/cgpu/<session>-<job>.client.log`.
