@@ -8,7 +8,7 @@ import { asRoot } from "./styling.mjs";
 import { DAY } from "./dates.mjs";
 import { designFacts, designProblems } from "./design.mjs";
 import { tightAfterTap } from "./principles.mjs";
-import { spokenProblems } from "./spoken.mjs";
+import { invisibleButton, spokenProblems } from "./spoken.mjs";
 import { tintedProblems } from "./tinted.mjs";
 import { brokenLines, faintWords, marginOf } from "./broken.mjs";
 import { SIZED, SLOW, ZONE } from "./limits.mjs";
@@ -285,7 +285,7 @@ class Drawing {
       return;
     const more = { before: this.before?.trees?.[family], tap: tapped, code: location || connector || feed ? code : undefined };
     const tight = tapped && this.layout ? tightAfterTap(this.layout) : [];
-    for (const p of [...spokenProblems(this.tree, more), ...tintedProblems(this.tree, more.before), ...tight])
+    for (const p of [...spokenProblems(this.tree, more), ...invisibleButton(this.tree), ...tintedProblems(this.tree, more.before), ...tight])
       if (!v.weak.some((old) => old.id === p.id && old.family === family))
         v.weak.push({ ...p, family });
   }
