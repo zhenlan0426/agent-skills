@@ -67,7 +67,9 @@ once Linux or the client observes the loss.
   ... Service Unavailable` (HTTP 503) and nothing is allocated or billed. G4
   hit this repeatedly in Nov 2026 and came back within the hour. To wait it
   out on the same type, use `cgpu up SESSION G4 --retry-for 6h` (retries every
-  `--retry-every`, default 1m; other errors fail at once). It exits 75 if
+  `--retry-every`, default 10s with ±20% jitter; also retries transient 502/504
+  gateway errors after confirming via `colab sessions` that no new VM appeared;
+  other errors fail at once). It exits 75 if
   capacity never appears. Don't hand-roll a retry loop around `up`.
 - A `colab exec` client can print `Connection was lost` and then hang past its
   `--timeout` (2026-11-28, right after `up` allocated a G4). `exec_py` kills the

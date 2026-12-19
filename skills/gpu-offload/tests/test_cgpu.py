@@ -344,6 +344,26 @@ class CgpuTest(unittest.TestCase):
         self.assertIn(f"no G4 capacity after {attempts} attempt(s)", r.stderr)
         self.assertFalse((self.fake / "allocations.log").exists())
 
+    def test_up_retries_transient_gateway_errors_when_no_vm_appeared(self):
+        for reason in ("Bad Gateway", "Gateway Timeout"):
+            with self.subTest(reason=reason):
+                (self.fake / "no-capacity-left").unlink(missing_ok=True)
+                name = "gw-" + reason.split()[0].lower()
+                r = self.cgpu("up", name, "G4", "--retry-for", "5s", "--retry-every", "0.1s",
+                              env={"FAKE_COLAB_NO_CAPACITY": "1",
+                                   "FAKE_COLAB_NO_CAPACITY_REASON": reason})
+                self.assertIn("gateway error (attempt 1)", r.stdout)
+                self.cgpu("down", name)
+
+    def test_up_stops_on_gateway_error_if_orphan_vm_appeared(self):
+        r = self.cgpu("up", "s", "G4", "--retry-for", "5s", "--retry-every", "0.1s",
+                      ok=False, env={"FAKE_COLAB_NO_CAPACITY": "1",
+                                     "FAKE_COLAB_NO_CAPACITY_REASON": "Bad Gateway",
+                                     "FAKE_COLAB_ORPHAN_ON_REFUSE": "1"})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("new server-side VM appeared", r.stderr)
+        self.assertEqual([c[0] for c in self.calls()].count("new"), 1)
+
     def test_up_retries_fingerprint_after_lost_connection(self):
         r = self.cgpu("up", "s", "G4", env={"FAKE_COLAB_EXEC_LOST": "1"})
         self.assertIn("fingerprint check failed (exit 1, attempt 1/3)", r.stdout)

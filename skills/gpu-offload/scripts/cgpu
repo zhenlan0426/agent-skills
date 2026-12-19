@@ -15,7 +15,7 @@ Commands after `--` are an argv, run without a shell. For pipes, globs or `&&`,
 say so explicitly: `-- bash -c 'pip list | grep torch'`.
 
 Usage:
-  cgpu up SESSION GPU [--high-mem] [--retry-for 6h] [--retry-every 1m]
+  cgpu up SESSION GPU [--high-mem] [--retry-for 6h] [--retry-every 10s]
                                           GPU: T4 L4 G4 A100 H100 cpu; --retry-for keeps
                                           retrying "no capacity" refusals (never another GPU)
   cgpu push SESSION LOCAL [REMOTE]        file or dir (dirs are tarred); default /content/<basename>
@@ -56,6 +56,7 @@ import fcntl
 import io
 import json
 import os
+import random
 import re
 import shlex
 import signal
@@ -105,8 +106,11 @@ KILL_WAIT = float(os.environ.get("CGPU_KILL_WAIT", 5))
 
 
 # colab-cli 0.7.4's `new` error when the requested GPU pool is full (HTTP 503 on
-# /tun/m/assign); seen repeatedly for G4 in Nov 2026. A refusal allocates and bills nothing.
+# /tun/m/assign); seen repeatedly for G4 in Nov-Dec 2026. A refusal allocates and
+# bills nothing. Transient 502/504 gateway errors are also retried after verifying
+# via `colab sessions` that no new server-side VM appeared.
 NO_CAPACITY = "Service Unavailable"
+TRANSIENT_GATEWAY = ("Bad Gateway", "Gateway Timeout")
 EX_TEMPFAIL = 75  # `up` exit code when the GPU stayed out of capacity
 
 
@@ -532,17 +536,37 @@ def cmd_up(a):
     if any(line.startswith(f"[{a.session}] ") for line in listing.splitlines()):
         die(f"session '{a.session}' already exists. Use it as is, pick another "
             f"name, or replace it deliberately: `cgpu down {a.session}` first")
+    initial_endpoints = set(re.findall(r"^\[[^\]]+\] (\S+)", listing, re.MULTILINE))
     deadline = time.monotonic() + a.retry_for
     attempt = 1
     while True:
         r = colab(*args, capture=True, check=False)
-        refused = r.returncode != 0 and NO_CAPACITY in r.stdout + r.stderr
+        output = r.stdout + r.stderr
+        gateway_err = r.returncode != 0 and any(msg in output for msg in TRANSIENT_GATEWAY)
+        refused = r.returncode != 0 and (NO_CAPACITY in output or gateway_err)
+        if gateway_err:
+            # Guard against a gateway error that occurred after the backend
+            # already created a billed VM without saving the local session name.
+            after_r = colab("sessions", capture=True, check=False)
+            if after_r.returncode != 0:
+                sys.stderr.write(r.stderr)
+                die("gateway error and could not verify active sessions; "
+                    "not retrying to avoid double allocation. Inspect with `cgpu ls`.")
+            after_endpoints = set(re.findall(r"^\[[^\]]+\] (\S+)", after_r.stdout, re.MULTILINE))
+            new_endpoints = after_endpoints - initial_endpoints
+            if new_endpoints:
+                sys.stderr.write(r.stderr)
+                die(f"gateway error after a new server-side VM appeared ({', '.join(sorted(new_endpoints))}); "
+                    "not retrying to avoid double allocation. Inspect with `cgpu ls`.")
         if refused and time.monotonic() + a.retry_every <= deadline:
-            # Only the capacity refusal is retried; any other error (auth, plan,
+            # Only capacity/gateway refusals are retried; any other error (auth, plan,
             # too many assignments) fails at once. The GPU type never changes.
-            print(f"[cgpu] {time.strftime('%H:%M:%S')} {gpu} has no capacity (attempt "
-                  f"{attempt}); retrying in {a.retry_every:.0f}s", flush=True)
-            time.sleep(a.retry_every)
+            jitter = a.retry_every * random.uniform(0.8, 1.2) if a.retry_every > 0 else 0.0
+            delay = min(jitter, max(0.0, deadline - time.monotonic()))
+            why = "gateway error" if gateway_err else "has no capacity"
+            print(f"[cgpu] {time.strftime('%H:%M:%S')} {gpu} {why} (attempt "
+                  f"{attempt}); retrying in {delay:.1f}s", flush=True)
+            time.sleep(delay)
             attempt += 1
             continue
         break
@@ -1242,8 +1266,8 @@ def main():
     s.add_argument("--high-mem", action="store_true")
     s.add_argument("--retry-for", type=duration, default=0,
                    help="keep retrying no-capacity refusals for this long (e.g. 3h)")
-    s.add_argument("--retry-every", type=duration, default=60,
-                   help="pause between capacity retries (default 1m)")
+    s.add_argument("--retry-every", type=duration, default=10,
+                   help="pause between capacity retries, with ±20%% jitter (default 10s)")
     s.set_defaults(f=cmd_up)
     s = sub.add_parser("push"); s.add_argument("session"); s.add_argument("local")
     s.add_argument("remote", nargs="?"); s.set_defaults(f=cmd_push)

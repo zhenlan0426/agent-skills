@@ -26,7 +26,8 @@ MAP = ROOT / "sessions.json"  # local name -> VM id, as colab-cli keeps it
 
 
 def refuse_capacity():
-    """Refuse the first $FAKE_COLAB_NO_CAPACITY `new` calls with 0.7.4's 503 error."""
+    """Refuse the first $FAKE_COLAB_NO_CAPACITY `new` calls with 0.7.4's 503 error
+    (or $FAKE_COLAB_NO_CAPACITY_REASON if set, e.g. 'Bad Gateway')."""
     left = ROOT / "no-capacity-left"
     if not left.exists():
         left.write_text(os.environ.get("FAKE_COLAB_NO_CAPACITY", "0"))
@@ -108,8 +109,15 @@ def main():
         print("Version: 0.7.4")
     elif cmd == "new" and refuse_capacity():
         print(f"[colab] Creating session '{s}'...")
-        print("ColabRequestError: Failed to issue request POST https://colab.research.google.com"
-              "/tun/m/assign?variant=GPU&accelerator=G4: Service Unavailable", file=sys.stderr)
+        if os.environ.get("FAKE_COLAB_ORPHAN_ON_REFUSE"):
+            vm = uuid.uuid4().hex[:8]
+            for top in ("content", "tmp", "root"):
+                (ROOT / "vms" / vm / "fs" / top).mkdir(parents=True)
+            with open(ROOT / "allocations.log", "a") as f:
+                f.write(f"? {vm}\n")
+        reason = os.environ.get("FAKE_COLAB_NO_CAPACITY_REASON", "Service Unavailable")
+        print(f"ColabRequestError: Failed to issue request POST https://colab.research.google.com"
+              f"/tun/m/assign?variant=GPU&accelerator=G4: {reason}", file=sys.stderr)
         sys.exit(1)
     elif cmd == "new":
         vm = uuid.uuid4().hex[:8]
