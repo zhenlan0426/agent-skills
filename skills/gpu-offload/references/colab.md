@@ -57,13 +57,14 @@ once Linux or the client observes the loss.
   | A100 --high-mem | A100 | not probed (hung) | High-RAM | 6.77 |
   | G4 | RTX PRO 6000 Blackwell | 96GB | 48 / 185GB | 8.90 (10.05 shown 2026-10-31) |
   | cpu | none | — | 2 / 12GB | 0.08 |
-  | H100 | H100 80GB HBM3 | 80GB (79.2 GiB usable) | not probed; allocated 2026-12-19 after ≈ 2.5 h of capacity refusals | 29.40 (2026-12-19; ≈ $2.94/hr) |
+  | H100 | H100 80GB HBM3 | 80GB (79.2 GiB usable) | not probed; allocated 2026-12-19 after ≈ 2.5 h of capacity refusals | 29.40 (as of 2026-12-19; ≈ $2.94/hr at $9.99 per 100 CU) |
 
   The local 4090 has 24GB. T4 and L4 are slower than the 4090, and Kaggle's
   free T4 ×2 covers the same need. G4 gives more VRAM per CU than A100 and a
   newer architecture. `cgpu up` prints the actual GPU and the current rate.
   Include the rate in your justification.
-  H100 costs ≈ 3× G4 per hour with less VRAM, so it must run ≈ 3× faster to break even. A 27B LoRA job that fits
+  Rates change over time: check the current one with `cgpu ls` once a VM is up, and update the dated value here.
+  As of 2026-12-19, H100 costs ≈ 3× G4 per hour with less VRAM, so it must run ≈ 3× faster to break even. A 27B LoRA job that fits
   the G4 at micro-batch 2 ran out of memory there and ran slower at 1 (2026-12-19). Prefer G4.
 - When a GPU type has no capacity, `colab new` fails with `ColabRequestError
   ... Service Unavailable` (HTTP 503) and nothing is allocated or billed. G4
