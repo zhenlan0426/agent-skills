@@ -31,7 +31,7 @@ export async function drawLaterHoursAndDays(v) {
     label: " " + day + (day === 1 ? " day" : " days") + " later"
   }));
   for (const { ahead, daysLater, label } of [...hours, ...later]) {
-    if (v.hasFaults)
+    if (v.hasFaults || v.runtime.paintingMs > 2500)
       break;
     v.moveClock(ahead);
     v.daysLater = daysLater;

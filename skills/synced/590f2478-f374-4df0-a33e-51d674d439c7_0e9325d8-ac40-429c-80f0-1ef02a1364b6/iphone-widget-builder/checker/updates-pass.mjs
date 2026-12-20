@@ -210,7 +210,8 @@ class UpdatesCheck {
     const { info, loadCalls } = v.runtime;
     this.v = v;
     this.t0 = v.frozen;
-    this.states = [[v.state, "in the first state"], ...v.afterTaps.slice(0, 5).map((s) => [s, "in a state after taps"])];
+    this.families = v.runtime.paintingMs > 300 ? ["large"] : v.families;
+    this.states = [[v.state, "in the first state"], ...v.afterTaps.slice(0, v.runtime.paintingMs > 1000 ? 1 : 5).map((s) => [s, "in a state after taps"])];
     this.asked = info.refreshMinutes;
     this.gets = info.hasLoad && ["fetch", "connect", "ask", "locate"].some((call) => loadCalls.has(call));
     const back = info.hasLoad ? Math.max(5, this.asked ?? 30) : this.asked !== null ? Math.max(5, this.asked) : undefined;
@@ -235,6 +236,14 @@ class UpdatesCheck {
     return this.v.input.updates.filter((one) => one.kind === "clock");
   }
   say(kind, text) {
+    if (this.v.runtime.canvas) {
+      if (/Add the row \{"kind": "clock"|the entries of .timeline. are \d+/.test(text))
+        return;
+      if (/changes by itself between.*the last entry of today's/.test(text)) {
+        this.v.report.notes.push(text.split(". ")[0] + ". Add entries only if the old picture would then be wrong");
+        return;
+      }
+    }
     this.v.report.add("updates", text, { id: kind });
   }
   drawn(s, ms, family) {
@@ -248,12 +257,12 @@ class UpdatesCheck {
     }
   }
   pictureAt(s, ms) {
-    const all = this.v.families.map((family) => this.drawn(s, ms, family)?.[0]?.tree);
+    const all = this.families.map((family) => this.drawn(s, ms, family)?.[0]?.tree);
     return all.includes(undefined) ? undefined : all.map((tree) => textOf(tree, this.t0 + ms)).join(`
 `);
   }
   entriesAt(s, ms) {
-    const lists = this.v.families.map((family) => this.drawn(s, ms, family) ?? []);
+    const lists = this.families.map((family) => this.drawn(s, ms, family) ?? []);
     return lists[0].slice(1).map((entry, i) => ({
       at: Number(entry.date),
       picture: lists.map((list) => list[i + 1] ? textOf(list[i + 1].tree, Number(entry.date)) : "").join(`

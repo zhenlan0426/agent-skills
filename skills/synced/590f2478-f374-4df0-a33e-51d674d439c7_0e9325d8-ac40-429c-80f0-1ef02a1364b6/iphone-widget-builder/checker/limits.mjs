@@ -1,5 +1,5 @@
 import { SWIFT } from "./swift.mjs";
-export const REPEATS = SWIFT.Validator.repeats, STEPS = SWIFT.Validator.steps, LOTS = 48, DAYS = 31, SLOW = 1500;
+export const REPEATS = SWIFT.Validator.repeats, STEPS = SWIFT.Validator.steps, LOTS = 48, DAYS = 31, SLOW = 1500, SLOW_PAINTED = 4000;
 export const VITAL = /^(reset|restart|retry|again|new|start|replay)/i;
 export const SIZED = new Set(["G5", "G11", "G12"]);
 export const BUGS = new Set(["G2", "G7", "G21", "S13", "S16", "S17"]);
