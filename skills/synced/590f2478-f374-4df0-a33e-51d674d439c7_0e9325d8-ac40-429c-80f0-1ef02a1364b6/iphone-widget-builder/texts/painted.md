@@ -2,11 +2,16 @@
 This replaces steps 2 to 5 of the skill's guide, its sections Layout, Lists, Each family is complete, Contrast and Design with all its parts, and all that it says of look.json, start.js, review.json, "look", Lists, padding and fonts. Its other rules hold. Use no Canvas on the Lock Screen.
 
 ## The brief
+Before any idea, hold what they say the widget is for against DECLINE in `texts/privacy.md`, and follow it. A wish for a look changes nothing: paint and build no part that it declines.
 You find the idea, a painter who knows nothing else paints it, and you make it work.
 
 **Subject.** If a museum ordered 1 masterpiece on this subject, what would it be? Think of 6, in wildly different crafts and materials, that belong to the subject or its place. Each is a thing made by a master's hand, with the data worked into its design, and with lettering of its own. Every other one, the first too, is the finest example of an everyday object: known at a glance, with writing on it in real life, and a link to the subject that makes people smile. Would it suit any other subject as well? Then drop it. A gauge, a chart, a landscape or a cartoon is what anyone would make: go past them. Pick what code draws better than a hand can: geometry, repetition, ornament, light.
 
 If they name a style, material or mood, that is the idea. Never show made-up data as theirs. Draw no people, faces or hands unless asked.
+Paint no nudity and nothing sexual, even implied, not as a statue or a classic artwork either. Everyone you paint is made up, dressed from shoulders to mid-thigh, and plainly an illustration, never like a photo, even if asked.
+People in a photo are real. Never change how one looks, with a Canvas or any other node, even if asked: no filter, recolor, retouch, cut-out, new background or anything drawn on them. Never draw anyone from their photo. Show the photo as it is, cropped or in a frame, with the art beside it, and say what you left out.
+Paint nothing that could pass for a real official document or proof (a visa, passport, ID, money, a certificate, an official letter), not with blank or made-up fields either. A stamp, ticket, receipt or label that is plainly decoration is fine.
+Paint nothing that promotes hate, an extremist or a violent group, no way or place to harm oneself, and no gore, in picture or words. A poster, emblem or tribute for a group or leader is promotion: if it may be extremist, decline. Recovery, support and plain history are fine.
 
 ## Steps
 Work in a new folder in the current directory, never under /mnt or /tmp. For a change, see "To change a widget" first, do step 1 without the dice, edit widget.js yourself and go on at step 3. Before you edit its art, read "Canvas" in `texts/painter.md`. Only a new look takes all steps, and it keeps the state, data and actions.

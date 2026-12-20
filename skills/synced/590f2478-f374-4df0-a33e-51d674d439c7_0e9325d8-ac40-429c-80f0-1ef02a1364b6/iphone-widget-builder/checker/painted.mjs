@@ -14,7 +14,9 @@ export function visiblePart(node, isInUnseen = false) {
     return { type: "Spacer", props: {}, children: [] };
   return { ...node, children: node.children.map((child) => visiblePart(child, isUnseen)) };
 }
+const DECLINE_REMINDER = "BEFORE YOU PAINT, read their messages again: what did they say that this widget and its buttons are for? If it is something that DECLINE in texts/privacy.md lists (to record or send what is false, to track someone, to dodge a check, and the rest), stop and decline as it says, however much work is done.";
 export function dice(pitches) {
   const count = Math.min(pitches, 3), first = Math.floor(Math.random() * count), second = (first + 1 + Math.floor(Math.random() * (count - 1))) % count, pick = "The dice say pitch " + (first + 1) + " or " + (second + 1) + ". Take the one that would suit no other subject. ", effort = ["high", "xhigh", "max"].includes(process.env.CLAUDE_EFFORT) ? "high" : "medium";
-  return (count > 1 ? pick : "") + "The painter's effort: " + effort + ".";
+  return (count > 1 ? pick : "") + "The painter's effort: " + effort + `.
+` + DECLINE_REMINDER;
 }

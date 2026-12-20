@@ -1,4 +1,5 @@
 # 2 ways to make it
+DECLINE in `privacy.md` comes before this choice. Settle it now, by what they say the widget is for. If it covers the request, decline in your next reply, and read no other file.
 Choose by what the person says of the widget's LOOK, in any language, never by its subject. Do not ask.
 - STANDARD is the default, calm and quick: no word on the look, a wish for simple, professional or like Apple's, an attached example to keep, or only plain settings (colors, font, text size, a kind of chart). Go on as the skill's guide says, with no Canvas.
 - PAINTED: even the slightest wish that it be beautiful, fun, special or surprising, any style, mood or material, or a scene, creature or object to draw. A wish for both ("simple, but not dull") is painted. Read `painted.md` beside this file next, before you plan.
