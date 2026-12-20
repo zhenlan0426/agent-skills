@@ -29,7 +29,7 @@ const FLAGS = [
   "--screen",
   "--updates",
   "--version",
-  ...painted.HARNESS ? ["--dice"] : []
+  ...painted.HARNESS ? ["--dice", "--study"] : []
 ];
 const WITH_VALUE = ["--ios", "--keep", "--routine", "--screen"];
 export async function main(argv) {
@@ -71,10 +71,13 @@ export async function main(argv) {
     console.log(painted.dice(argv.length - argv.indexOf("--dice") - 1));
     return 0;
   }
+  if (argv.includes("--study"))
+    return painted.drawStudy(folder);
   if (argv.includes("--look"))
     return pickLook(folder);
   let files;
   try {
+    painted.joinArt?.(folder);
     if (argv.includes("--back") && !takeBack(folder))
       return 1;
     if (!["--no-rounds", "--page", "--phone", "--routine"].some((flag) => argv.includes(flag)))
