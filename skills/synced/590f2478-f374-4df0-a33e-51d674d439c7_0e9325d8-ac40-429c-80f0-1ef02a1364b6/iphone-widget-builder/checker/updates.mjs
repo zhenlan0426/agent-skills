@@ -1,6 +1,6 @@
 import { loadsByTap } from "./connectors.mjs";
 import { SWIFT } from "./swift.mjs";
-import { chars, dateOf, intervalOf, isObject } from "./values.mjs";
+import { chars, dateOf, intervalOf, isObject, zoneOf } from "./values.mjs";
 import { oneLine, unquoted } from "./connectors.mjs";
 export const DATA_LIMIT = SWIFT.ArtifactFeed.maximumBytes;
 export const LEAST_POLL = 5, LEAST_STEP = 5;
@@ -9,7 +9,7 @@ export const FEED_WAIT = SWIFT.ArtifactFeed.maximumInterval / 60;
 export const FEED_RELOAD = 60;
 export const isNewFed = (input) => input.feed && input.holdsWords !== false && !input.hasStamp;
 export const ASK_TRIES = 2;
-export const isLive = (node) => (node.type === "Text" || node.type === "Progress") && intervalOf(node.props?.timerInterval) !== undefined || node.type === "Text" && dateOf(node.props?.date) !== undefined && ["timer", "relative", "offset"].includes(node.props?.style);
+export const isLive = (node) => (node.type === "Text" || node.type === "Progress") && intervalOf(node.props?.timerInterval) !== undefined || node.type === "Text" && dateOf(node.props?.date) !== undefined && ["timer", "relative", "offset"].includes(node.props?.style) || node.type === "Text" && zoneOf(node.props?.liveClock) !== undefined;
 export function cronOf(text) {
   const m = /^CRON_TZ=([A-Za-z0-9_+\-/]+) (\S+) (\S+) (\S+) (\S+) (\S+)$/.exec(typeof text === "string" ? text.trim() : "");
   if (!m)

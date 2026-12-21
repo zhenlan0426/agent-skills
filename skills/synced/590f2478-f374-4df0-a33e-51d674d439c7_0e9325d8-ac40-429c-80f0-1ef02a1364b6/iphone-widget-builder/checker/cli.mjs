@@ -143,12 +143,13 @@ function takeBack(folder) {
       fs.rmSync(path.join(folder, name), { force: true });
   return true;
 }
+const LIVE_CLOCK_HARNESS = "1.3";
 function writeHarness(folder) {
   const file = path.join(folder, "widget.json"), text = fs.readFileSync(file, "utf8"), value = JSON.parse(text);
   if (!isObject(value))
     return;
-  const parts = (version) => /^(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number), [major, minor] = typeof value.harness === "string" && parts(value.harness) || [0, 0], isOlder = ([a, b], [c, d]) => a < c || a === c && b < d, code = path.join(folder, "widget.js"), isPainted = fs.existsSync(code) && painted.isPainted(fs.readFileSync(code, "utf8"));
-  const wanted = isPainted ? painted.HARNESS : HARNESS, isLowered = value.harness === painted.HARNESS && value.harness !== wanted;
+  const parts = (version) => /^(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number), [major, minor] = typeof value.harness === "string" && parts(value.harness) || [0, 0], isOlder = ([a, b], [c, d]) => a < c || a === c && b < d, code = path.join(folder, "widget.js"), isPainted = fs.existsSync(code) && painted.isPainted(fs.readFileSync(code, "utf8")), hasLiveClock = fs.existsSync(code) && /\bliveClock["'\]]*\s*[:,}=]/.test(fs.readFileSync(code, "utf8")), harness = hasLiveClock && isOlder(parts(HARNESS), parts(LIVE_CLOCK_HARNESS)) ? LIVE_CLOCK_HARNESS : HARNESS;
+  const wanted = isPainted ? painted.HARNESS : harness, isLowered = value.harness === painted.HARNESS && value.harness !== wanted;
   if (!isLowered && !isOlder([major, minor], parts(wanted)))
     return;
   const isPlain = !("harness" in value) && Object.keys(value).length > 0;
