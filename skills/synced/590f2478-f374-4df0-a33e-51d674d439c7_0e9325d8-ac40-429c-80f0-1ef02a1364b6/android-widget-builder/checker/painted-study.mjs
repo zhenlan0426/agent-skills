@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { APP } from './limits.mjs';
 import { stepsOf, walk } from './node.mjs';
 import { opsOf } from './paintings.mjs';
 import { ZOOM, bareBand, joined, linesOn, looksAlike, sheetsFor } from './painted-words.mjs';
@@ -8,6 +9,7 @@ import { picturesOf, png } from './pixels.mjs';
 import { skillFile } from './root.mjs';
 import { Runtime } from './runtime.mjs';
 import { prefix, quote, unique } from './values.mjs';
+import { quotedIn } from './words.mjs';
 
 const WRAPPER = skillFile('texts/painted-art.js'),
   MOST_LOOKS = 8,
@@ -34,8 +36,11 @@ export function joinArt(folder) {
   if (!fs.existsSync(live)) return fs.existsSync(art) ? 'art.js is not used: it needs a live.js beside it' : undefined;
   const text = fs.existsSync(art) ? fs.readFileSync(art, 'utf8') : '';
   const missing = ['GROUND', ...FRAMES].filter(name => !has(text, name));
-  if (missing.length) throw new Error('art.js lacks ' + missing.join(', ') + '. Wait for the painter. If it has answered, add these yourself, each at the start of a line. If widget.js holds the art, edit that and remove live.js');
-  fs.writeFileSync(path.join(folder, 'widget.js'), wrapped(text) + fs.readFileSync(live, 'utf8'));
+  if (missing.length) throw new Error('art.js lacks ' + missing.join(', ') + '. Wait for the painter. If it has painted, add these yourself, each at the start of a line. If widget.js holds the art, edit that and remove live.js');
+  const code = wrapped(text) + fs.readFileSync(live, 'utf8'),
+    over = Buffer.byteLength(code) - APP.codeBytes;
+  if (over > 0) throw new Error('art.js (' + fs.statSync(art).size + ' bytes) and live.js (' + fs.statSync(live).size + ', with the functions that it calls) are ' + over + ' bytes too long for 1 widget.js. Cut that much, from live.js if you can');
+  fs.writeFileSync(path.join(folder, 'widget.js'), code);
   for (const name of ['art.js', 'live.js', '.looks', 'study.png']) fs.rmSync(path.join(folder, name), { force: true });
   return 'art.js and live.js have moved into widget.js. Read it before you edit it';
 }
@@ -124,6 +129,8 @@ export function drawStudy(folder) {
     pictures = picturesOf(svgs.flat()),
     sheet = { width: size[0], height: size[1], data: new Uint8Array(size[0] * size[1] * 4).map((_, i) => [180, 184, 192, 255][i % 4]) },
     told = new Set(),
+    lost = [],
+    own = quotedIn(art + '\n' + sample),
     placesOf = one => new Map(one.places.map(place => [place.name, place.box.map(Math.round).join()]));
   for (const [i, one] of drawn.entries()) {
     const [frame, day, width, height] = one.cell,
@@ -138,8 +145,9 @@ export function drawStudy(folder) {
     }
     if (share > 0.95) musts.push(frame + ' (' + day + ') takes ' + Math.round(share * 100) + '% of the budget for ' + name + '. Over 95% it cannot be published');
     if (one.layers[1]?.length > 2500) musts.push(frame + ': front is too heavy to paint each minute. Take fewer draws and points');
+    if (pictures && !both) lost.push(frame);
     if (moved) lines.push(frame + ': the place ' + quote(moved[0], 20) + ' moves with the data');
-    for (const { text } of linesOn(one.layers, one.size, one.places, both ?? null))
+    for (const { text } of linesOn(one.layers, one.size, one.places, both ?? null, own))
       if (!told.has(frame + text)) told.add(frame + text), lines.push(frame + ' ' + width + 'x' + height + ' (' + day + '): ' + text);
     if (day === 'SAMPLE' && one.cell[6] >= 0.5 && width % 170 === 0) {
       const cut = one.layers.flatMap(wordsOf).find(({ text }) => /(^.{0,13}|\d\S*)(…|\.\.\.)$/.test(text)),
@@ -151,6 +159,7 @@ export function drawStudy(folder) {
   }
   const large = DAYS.slice(0, 3).map(day => drawn.find(({ cell }) => cell[0] === 'large' && cell[1] === day && cell[3] === 380)).filter(Boolean);
   if (!/\bSTILL\b/.test(sample) && large.length > 1 && looksAlike(large.map(one => one.layers[0]), large[0].size)) lines.push('only the words change with the data. Let the art itself show it');
+  if (lost.length) musts.push(unique(lost).join(', ') + ' could not be drawn here (too heavy, or no time was left). Paint with fewer layers, blurs and blends');
   if (Buffer.byteLength(art) > MOST_BYTES) musts.push('the file is too long to publish. Cut it to 40 KB');
   if (isFull) for (const name of FRAMES) if (!has(art, name)) musts.push('the function ' + name + ' is missing');
   fs.appendFileSync(beside('.looks'), '.');
@@ -161,6 +170,6 @@ export function drawStudy(folder) {
   console.log(isLast ? 'That was the last look. ' + (all ? 'Mend only this, then answer:' + all : 'Mend no more: answer.') : all ? 'Measured on the pictures. Mend these with the next repaint, with room to spare:' + all : pictures ? 'The measures pass.' : 'The measures that need no picture pass.');
   if (!isFull && looks < 3) console.log('Name the 3 parts that are weakest beside the real thing, and repaint them.' + (kilobytes < 18 ? ' The file has ' + kilobytes + ' KB, and a finished large has 20: spend the rest on material, lettering and light.' : ''));
   if (pictures) fs.writeFileSync(beside('study.png'), png(sheet));
-  console.log(pictures ? 'wrote ' + beside('study.png') : 'No picture could be made (no tool for it, or too many layers and blends), so contrast was not measured. Go by the lines above.');
+  console.log(pictures ? 'wrote ' + beside('study.png') : 'No picture could be made (no tool for it), so contrast was not measured. Go by the lines above.');
   return hasFailed ? 1 : 0;
 }

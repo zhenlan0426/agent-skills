@@ -115,8 +115,17 @@ function holdsWidget(folder) {
   }
 }
 
+function isLeftOver(folder) {
+  try {
+    return fs.existsSync(path.join(folder, 'live.js')) && !isToPaint(JSON.parse(fs.readFileSync(path.join(folder, 'look.json'), 'utf8')));
+  } catch {
+    return false;
+  }
+}
+
 function joinParts(folder) {
   try {
+    if (isLeftOver(folder)) return console.log('note: live.js is not used, since look.json asks for no painting') ?? true;
     addParts(folder, liveParts());
     const joined = joinArt(folder);
     if (joined) console.log('note: ' + joined);

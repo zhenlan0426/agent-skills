@@ -14,6 +14,9 @@ const { painted, GROUND } = (() => {
       const [w, least, most] = FRAMES[name], k = Math.min(W / w, H / least), h = Math.round(Math.min(H / k, most)), left = (W / k - w) / 2, top = (H / k - h) / 2;
       const key = JSON.stringify({ ...d, now: undefined }), told = (place, node) => (globalThis.__place?.(place, !!node), node);
       const all = art.places(name, w, h, d), shown = new Set(all.flatMap(one => one.index ?? [])).size;
+      // All sizes share state.from. Try item 0 first: a size that holds the whole list shows it from there.
+      if (ctx.atFirst && !(ctx.atFirst.fits = shown >= d.total)) return null;
+      if (!ctx.atFirst && ctx.state?.from > 0 && widget.actions?.more) { const atFirst = {}, whole = widget.render({ ...ctx, atFirst, state: { ...ctx.state, from: 0 } }); if (atFirst.fits) return whole; }
       if (typeof says === 'function') says = says(shown);
       const sheet = (props, draw) => Painting(Modifier.size(W, H), { viewport: [W / k, H / k], ...props }, c => { c.translate(left, top); draw(c); });
       const fade = c => {

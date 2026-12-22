@@ -12,7 +12,7 @@ import { spokenProblems } from './spoken.mjs';
 import { colorAloneLine } from './hue.mjs';
 import { brokenLines, faintWords, marginOf } from './broken.mjs';
 import { MARGINS, SIZED, SLOW, ZONE } from './limits.mjs';
-import { ownSums, stillDots, timerClocks, wordsOn, wrongLines } from './words.mjs';
+import { ownSums, quotedIn, stillDots, timerClocks, wordsOn, wrongLines } from './words.mjs';
 import { isLive } from './updates.mjs';
 import { tickProblems } from './finger.mjs';
 import { Fault, onWords } from './fault.mjs';
@@ -330,7 +330,7 @@ class Drawing {
       ...(this.kept.broken ??= brokenLines(m, op => v.replyTexts.isFromConnector(op), code)),
       ...(v.ahead > 91 * DAY || v.hasOldData
         ? []
-        : wrongLines({ ...m, paint: m.read }, this.only ? Date.now() + v.ahead : v.shownAt, v.replyTexts.long, v.ahead > 0, v.replyTexts.short, isFirst ? v.askedTimes : [])),
+        : wrongLines({ ...m, paint: m.read }, this.only ? Date.now() + v.ahead : v.shownAt, v.replyTexts.long, v.ahead > 0, v.replyTexts.short, isFirst ? v.askedTimes : [], v.isPainted ? (v.ownTexts ??= [...quotedIn(code), String(v.input.prompt).replace(/NaN|undefined|null|Invalid Date|\[object/g, ''), ...v.replyTexts.fed]) : [])),
       ...(namesDoses(v.input.prompt ?? '') && !/keep doses due/i.test(v.input.prompt) ? dueAtAnotherHour(v.isPainted ? asRows(m.read) : this.tree, this.only ? Date.now() + v.ahead : v.shownAt) : []),
       ...(isFirst ? [...sharesSubstance(v.input.prompt ?? ''), ...ownSums(code), ...timerClocks(this.tree, Date.now(), code)] : []),
       ...(this.tapped && old ? stillDots(m, old) : []),

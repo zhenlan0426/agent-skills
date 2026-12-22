@@ -10,7 +10,7 @@ import { check } from './verdict.mjs';
 import { icons } from './fonts.mjs';
 import { TYPES } from './config.mjs';
 import { drawAll, isPainted, paintingsIn } from './paintings.mjs';
-import { hasNoPictures } from './pixels.mjs';
+import { hasNoPictures, lostPictures } from './pixels.mjs';
 import { lettersHash, printOf, saysNone } from './review.mjs';
 
 export async function writePage(argv, folder, { input, replies, shown: drawnFrom = replies }) {
@@ -157,7 +157,7 @@ async function picturesOf(input, replies, hasData, answer) {
     });
     const first = pictures.filter(p => !p.later);
     drawAll(first.flatMap(p => p.tree ?? []), 2, true);
-    if (hasNoPictures()) {
+    if (hasNoPictures() || lostPictures()) {
       console.log('note: the page has no picture, since the art could not be drawn here');
       return {};
     }

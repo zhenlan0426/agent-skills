@@ -4,6 +4,7 @@ import { LOTS, REPEATS, STEPS, VITAL } from './limits.mjs';
 import { itemGaps } from './items.mjs';
 import { moreTexts } from './input.mjs';
 import { Fault } from './fault.mjs';
+import { paintingsIn } from './paintings.mjs';
 import { newLook, render, renderFamily } from './render.mjs';
 
 const MASK = (1n << 64n) - 1n;
@@ -253,6 +254,10 @@ async function findTwins(v, family, tapOnce) {
         if (v.held[family]?.has(action) || !tapOnce()) break;
         const goal = await v.runAction(action, offer.args, offer.state, family);
         if (goal === offer.state) continue;
+        if (action === 'more' && v.isPainted && !v.runtime.info.hasLoad && new Set([goal, offer.state].map(state => paintingsIn(v.timeline(state, family)[0].tree)[0])).size === 1) {
+          (v.held[family] ??= new Set()).add(action);
+          break;
+        }
         for (const tap of tapsIn(v, offer.state, family).slice(0, 12)) {
           if (tapOnce() && (await v.runAction(tap.action, tap.args, offer.state, family)) === goal) {
             (v.held[family] ??= new Set()).add(action);

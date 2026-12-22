@@ -11,6 +11,7 @@ import { render } from './render.mjs';
 import { checkItems, checkLeftOut, checkReach, fillFromInput, repeatEachAction, walkEachFamily, walkFarther } from './taps.mjs';
 import { drawBackup, drawConnectorStates, drawFedStates, drawFullLists, drawLaterHoursAndDays, drawOffline, drawOtherForms, checkListedReads } from './states.mjs';
 import { checkHelp } from './help.mjs';
+import { isPainted } from './paintings.mjs';
 import { checkEdge, checkKept } from './playful.mjs';
 import { drawHours } from './hours.mjs';
 import { playWeeksOfUse } from './weeks.mjs';
@@ -82,10 +83,11 @@ export async function validate(options) {
   return input.hours ? drawHours(v) : v.report;
 }
 
-function faultsOfInput({ code, hosts, connector }) {
+function faultsOfInput({ code, hosts, connector, textInput }) {
   const whole = (kind, line) => new Fault(kind, line, { head: '' });
   if (Buffer.byteLength(code) > APP.codeBytes) return [whole('code', 'code is over ' + APP.codeBytes / 1024 + ' KB')];
   if (hosts.length > 8) return [whole('input', 'at most 8 hosts')];
+  if (textInput && isPainted(code)) return [whole('input', 'a painted widget takes no typed or shared text. Make the standard look as texts/two-ways.md says. Take "input" out only of a new widget that does not need it: a widget that has it keeps it, else all that the person typed is lost')];
   const faults = hosts
     .filter(host => !isValidHostName(host))
     .map(host => whole('input', "each host must be a plain public host name such as api.example.com: '" + host + "' is not"));
