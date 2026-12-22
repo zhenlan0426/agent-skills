@@ -8,6 +8,7 @@ import { FORMS, isHit, isOfMicrosoft, readsByName } from './connectors.mjs';
 import { cronOf, emptied } from './updates.mjs';
 import { onlyReadsFeed, recordsOf } from './updates-pass.mjs';
 import { render } from './render.mjs';
+import { textsOf } from './paintings.mjs';
 
 export async function drawLaterHoursAndDays(v) {
   const { days, hosts, connector, feed, prompt, code } = v.input,
@@ -166,7 +167,7 @@ export async function drawOtherForms(v) {
     shown = async () => {
       const state = await v.runLoad(),
         words = [];
-      for (const family of v.families) walk(v.timeline(state, family)[0].tree, node => node.type === 'Text' && words.push(node.text));
+      for (const family of v.families) walk(v.timeline(state, family)[0].tree, node => words.push(...textsOf(node)));
       return words.join('\n');
     },
     { frozen } = v,
@@ -406,7 +407,7 @@ export async function drawFedStates(v) {
   render(v, old, label);
   storage.set('data', stamped(v.ahead));
   const young = v.hasFaults ? null : await v.load(label + ', with new data');
-  const treeOf = (state, family) => JSON.stringify(v.timeline(state, family)[0]?.tree ?? null);
+  const treeOf = (state, family) => JSON.stringify(v.timeline(state, family)[0]?.tree ?? null, (_, one) => (v.isPainted && one?.[0] === 'semantics' ? null : one));
   const same =
     v.hasFaults || !runtime.loadCalls.has('data') ? [] : v.families.filter(family => treeOf(old, family) === treeOf(young, family));
   v.moveClock((gap + 70) * 60000);

@@ -16,6 +16,7 @@ import { drawHours } from './hours.mjs';
 import { playWeeksOfUse } from './weeks.mjs';
 import { checkAsks, checkUpdates, holdsData } from './updates-pass.mjs';
 import { foreignNames } from './node.mjs';
+import { STAYS, checkPlaces, wholeAfterTaps } from './painted.mjs';
 
 const DEFAULTS = {
   feed: false,
@@ -56,6 +57,7 @@ const PASSES = [
   checkSampleUnit,
   checkCalls,
   checkInput,
+  checkPlaces,
   checkIcons,
   gatherFaults,
   addPicturesAfterTaps,
@@ -69,7 +71,7 @@ export async function validate(options) {
   const { code, hosts, connector, location, app, replies, feed, data } = input;
   let runtime;
   try {
-    runtime = new Runtime(code, { hosts: new Set(connector ? [] : hosts), connector, location, app, replies, feed, data: feed ? data : undefined });
+    runtime = new Runtime(code, { hosts: new Set(connector ? [] : hosts), connector, location, app, replies, feed, data: feed && !input.isBare ? data : undefined });
   } catch (error) {
     return new Report([new Fault('script', error.message, { head: 'script' })]);
   }
@@ -102,7 +104,7 @@ function faultsOfInput({ code, hosts, connector }) {
 
 async function loadFirst(v) {
   v.runtime.answer = v.input.answer;
-  const loaded = await v.load('');
+  const loaded = v.input.isBare ? null : await v.load('');
   v.runtime.answer = undefined;
   v.loadBytes = v.runtime.moved ?? 0;
   v.report.firstLoadAsks = v.runtime.asks > 0;
@@ -184,7 +186,8 @@ function gatherFaults(v) {
   const { move, manner, isKept } = v.input.look ?? {},
     [sign, words] = SIGNS.get(move) ?? [],
     undrawn = v.input.design === true && !manner && !isKept && sign?.test(v.input.code) === false ? v.families.map(family => ({ id: 'T16', family, text: 'look.move is "' + move + '", and the code never uses ' + words + '. Draw the move with it, large, as --look says' })) : [];
-  const weak = report.faults.some(fault => fault.kind === 'load') ? [] : [...undrawn, ...v.weak, ...writes, ...designAcross(v.facts), ...(reloads ? v.families.map(family => ({ id: 'G32', text, family })) : [])];
+  const lines = report.faults.some(fault => fault.kind === 'load') ? [] : [...undrawn, ...v.weak, ...writes, ...designAcross(v.facts), ...(reloads ? v.families.map(family => ({ id: 'G32', text, family })) : [])],
+    weak = v.isPainted ? lines.filter(line => STAYS.test(line.id)) : lines;
   const rank = id => (BUGS.has(id) ? 0 : FIRM.has(id) ? 1 : HELD.has(id) ? 2 : 3);
   const looks = firstOf(unique(weak.map(item => item.id)), 8, rank).map(id => {
     const alike = weak.filter(item => item.id === id),
@@ -210,9 +213,9 @@ function addPicturesAfterTaps(v) {
     .at(-1);
   if (!shown) return;
   v.report.laterWords = [];
-  for (const family of v.families) {
+  for (const family of v.isPainted ? ['small', 'large'] : v.families) {
     const after = shown[family];
-    v.addPicture(after.tree, after.size, 'light', { later: true });
+    v.addPicture((v.isPainted && wholeAfterTaps(v, after)) || after.tree, after.size, 'light', { later: true });
     v.report.laterWords.push({ family, label: after.label.trim(), rows: wordsOn(after.m) });
   }
 }
