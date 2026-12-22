@@ -296,7 +296,7 @@ class Drawing {
       { design, look, textInput } = v.input;
     if (!this.isFirst || !design) return;
     if (design !== 'sized') v.facts[family] = designFacts(this.tree, layout);
-    for (const p of designProblems(this.tree, family, look, layout, this.night))
+    for (const p of designProblems(this.tree, family, look, layout, this.night, v.input.code))
       if (design === 'sized' ? SIZED.has(p.id) : !(textInput && p.id === 'S7')) v.weak.push({ ...p, family });
   }
 

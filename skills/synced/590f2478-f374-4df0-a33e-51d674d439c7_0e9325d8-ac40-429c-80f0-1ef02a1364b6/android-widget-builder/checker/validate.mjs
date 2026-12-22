@@ -163,6 +163,13 @@ function addNotes(v) {
 
 const firstOf = (list, most, rank) => (list.length > most ? [...list].sort((a, b) => rank(a) - rank(b)) : list).slice(0, most);
 
+const SIGNS = new Map([
+  ...['plate', 'tag', 'leaf', 'digits', 'lane'].map(name => [name, [new RegExp('\\b' + name + '\\('), name + '() of start.js']]),
+  ['symbol', [/\b(symbol|glyph|scene|Canvas)\(/, 'symbol(), glyph() or a Canvas']],
+  ['colors', [/\.mate\b/, 'K.mate']],
+  ['level', [/\.(band|track)\b/, 'K.band (a band from edge to edge) or K.track (under a bar)']],
+]);
+
 function gatherFaults(v) {
   const { report, runtime } = v;
   report.faults.push(...v.defects.map(d => d.fault));
@@ -175,8 +182,8 @@ function gatherFaults(v) {
   const reloads = v.input.design === true && runtime.canBeSteered && !v.input.connector && !/refresh button/i.test(v.input.prompt) && /\bfetch\s*\(/.test(v.input.code) && /\.load\s*\(/.test(v.input.code),
     text = 'no Refresh here, since the code has fetch() and claude.ask or `feed`. Take out the action that calls load(), with its control: the widget loads by itself. Only if the person asked for it: keep it, and end "prompt" with "refresh button"';
   const { move, manner, isKept } = v.input.look ?? {},
-    sign = { symbol: /\b(symbol|glyph|scene|Canvas)\(/, colors: /\.mate\b/, level: /\.band\b/ }[move] ?? (/^(plate|tag|leaf|digits|lane)$/.test(move) ? new RegExp('\\b' + move + '\\(') : /^/),
-    undrawn = v.input.design === true && !manner && !isKept && !sign.test(v.input.code) ? [{ id: 'T16', family: v.families[0], text: 'look.move is "' + move + '", and the code does not draw it. Draw it, large, in each size, as --look says' }] : [];
+    [sign, words] = SIGNS.get(move) ?? [],
+    undrawn = v.input.design === true && !manner && !isKept && sign?.test(v.input.code) === false ? v.families.map(family => ({ id: 'T16', family, text: 'look.move is "' + move + '", and the code never uses ' + words + '. Draw the move with it, large, as --look says' })) : [];
   const weak = report.faults.some(fault => fault.kind === 'load') ? [] : [...undrawn, ...v.weak, ...writes, ...designAcross(v.facts), ...(reloads ? v.families.map(family => ({ id: 'G32', text, family })) : [])];
   const rank = id => (BUGS.has(id) ? 0 : FIRM.has(id) ? 1 : HELD.has(id) ? 2 : 3);
   const looks = firstOf(unique(weak.map(item => item.id)), 8, rank).map(id => {

@@ -135,7 +135,7 @@ export async function drawConnectorStates(v) {
   gate.findsNothing = null;
 }
 
-const MARKS_READS = /^(gmail|google |microsoft 365|notion|slack|linear|todoist|hubspot|atlassian|clickup|trello|airtable|sentry|monday)/i;
+const MARKS_READS = /^(gmail|google |microsoft 365|notion|slack|todoist|hubspot|atlassian|clickup|trello|airtable|sentry|monday)/i;
 
 export function checkListedReads(v) {
   const { gate, canBeSteered } = v.runtime;
