@@ -1,5 +1,5 @@
 {
-  "lastUpdated": 1798014117279,
+  "lastUpdated": 1798035552981,
   "skills": [
     {
       "skillId": "import-memory",
@@ -114,7 +114,7 @@
       "name": "iphone-widget-builder",
       "description": "Makes a Home or Lock Screen widget for the Claude app on iPhone or iPad. Use it for an iPhone, iPad or iOS widget, and to change or fix their Claude widget, also by a comment on its artifact. Else go by device. Android (a tool, loaded or deferred, has alarm_create_v0 in its name): never. iPhone (any other chat in the mobile app, or such a tool has claude-device__reminder_create): for any \"widget\", whatever it shows, a Control Center or Action button, or live info on the Home or Lock Screen, by the clock, in StandBy, Today View or a Smart Stack. It is no ordinary artifact unless they say so. Web or computer: only for \"Home Screen widget\" or \"Lock Screen widget\". Not for a web page, app code, a mockup, a watch, another product's widget or a question on widgets. Load it alone, before any web search.",
       "source": "anthropic-example",
-      "updatedAt": "2026-12-23T07:00:24.745872Z"
+      "updatedAt": "2026-12-23T14:00:24.643995Z"
     }
   ]
 }

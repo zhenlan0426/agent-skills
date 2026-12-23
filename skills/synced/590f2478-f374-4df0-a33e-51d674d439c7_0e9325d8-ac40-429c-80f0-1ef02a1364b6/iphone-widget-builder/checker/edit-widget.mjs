@@ -3,6 +3,7 @@ import path from "node:path";
 import { Fault } from "./fault.mjs";
 import { LIMITED, NOT_LISTED } from "./host-fetch.mjs";
 import { walk } from "./node.mjs";
+import * as painted from "./painted.mjs";
 import { tapOf } from "./render.mjs";
 import { Runtime } from "./runtime.mjs";
 import { SETS, TITLES } from "./setting-titles.mjs";
@@ -187,7 +188,10 @@ function declaredIn(code) {
   if (!/\bsettings\b/.test(code))
     return [];
   try {
-    return new Runtime(code, { hosts: new Set }).info.settings;
+    const CanvasHost = painted.isPainted(code) ? painted.CanvasHost : undefined;
+    if (CanvasHost)
+      code = painted.withParts(code);
+    return new Runtime(code, { CanvasHost, hosts: new Set }).info.settings;
   } catch {
     return [];
   }

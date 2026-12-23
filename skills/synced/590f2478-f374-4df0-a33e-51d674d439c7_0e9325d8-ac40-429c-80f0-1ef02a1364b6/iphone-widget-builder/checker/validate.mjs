@@ -82,8 +82,9 @@ export async function validate(options) {
   } catch (error) {
     return new Report([new Fault("script", error.message, { head: "script" })]);
   }
-  if (runtime.canvas && runtime.info.settings?.some((s) => !s.isHidden && ["text", "number"].includes(s.type)))
-    return new Report([new Fault("code", "a painted widget has no text or number setting. Follow texts/two-ways.md: write a new one as a constant, and ask before you take out one that their widget has. If you meant the standard look, keep the setting and take the Canvas code out, also from comments", { head: "settings" })]);
+  const usesClaude = runtime.asksClaude || /\/\/(www\.)?claude\.(ai|com)\b/i.test(code) || feed && (hosts.length || connector);
+  if (runtime.canvas && usesClaude && runtime.info.settings?.some((s) => !s.isHidden && ["text", "number"].includes(s.type)))
+    return new Report([new Fault("code", "a painted widget with claude.ask or a Link to Claude, or with feed beside a host or a connector, has no text or number setting. Follow texts/two-ways.md: write a new one as a constant, and ask before you take out one that their widget has. If it does not need the Canvas, or that claude.ask, Link, feed, host or connector, keep the setting and take that code out, also from comments", { head: "settings" })]);
   if (input.light && !input.days)
     runtime.evaluate("delete widget.timeline;", "host.js");
   const v = new Validation(input, runtime);
