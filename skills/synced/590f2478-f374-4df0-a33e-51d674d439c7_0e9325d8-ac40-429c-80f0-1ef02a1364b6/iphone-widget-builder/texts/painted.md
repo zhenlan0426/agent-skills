@@ -41,7 +41,7 @@ widget = {
   layout: 2, // required
   initialState: { count: 0 }, // plain JSON
   refreshMinutes: 30, // optional, >= 5. How often load() runs again
-  async load(ctx) { ... }, // optional. Fetch data. Mutate ctx.state or return a patch
+  async load(ctx) { ... }, // optional. Fetch data. Mutate ctx.state, return nothing
   render(ctx) { // required, synchronous, pure. Returns ONE node
     const d = { count: ctx.state.count }; // the real data, in the shape of SAMPLE
     return ZStack({ align: "topLeading", fullBleed: true, containerBackground: GROUND },

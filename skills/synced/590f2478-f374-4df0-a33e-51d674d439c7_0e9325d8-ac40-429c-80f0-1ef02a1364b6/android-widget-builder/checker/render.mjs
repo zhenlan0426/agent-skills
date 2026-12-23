@@ -115,12 +115,12 @@ class Drawing {
       shownHost = host => v.runtime.hostShown(host);
     const problem = linkProblem(
       this.entries.map(e => e.tree),
-      !!connector || !!textInput || feed,
+      !!connector || !!textInput || v.input.hasMark || feed,
       new Set(hosts),
       opensGiven ? [SAMPLE_LINK] : [],
       shownHost,
     );
-    if (problem) this.fails(problem + (opensGiven ? '. With `input` too, but for an address that the person sent: in "sample" use ' + SAMPLE_LINK : feed ? '. With `feed` too: test the host in the code, and draw the other rows with no link' : ''));
+    if (problem) this.fails(problem + (opensGiven ? '. With `input` too, but for an address that the person sent: in "sample" use ' + SAMPLE_LINK : feed ? '. With `feed` too: test the host in the code, and draw the other rows with no link' : v.input.hasMark ? '. With a text setting too' : ''));
     const dead = ownLinkProblem(
       this.entries.map(e => e.tree),
       v.input.code,

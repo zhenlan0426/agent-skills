@@ -65,6 +65,7 @@ export class Validation {
     this.leftOut = runtime.info.leftOut ?? {};
     this.replyTexts = new ReplyTexts(input.replies, input.connector, input.textInput, input.data, input.location, input.app);
     this.textsSent = 0;
+    this.replyTexts.ofConnector.push(...(input.typed ?? []).map(bare));
     this.askedTimes = clockTimesIn(input.prompt, true);
 
     this.loadError = undefined;
