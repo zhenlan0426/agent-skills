@@ -120,6 +120,33 @@ export async function walkEachFamily(v) {
     if (v.hasFaults || (v.input.light && !v.input.days)) continue;
     await walkFamily(v, family, lots);
   }
+  if (v.isPainted && v.input.design === true && !v.hasFaults) await checkPaging(v);
+}
+
+async function checkPaging(v) {
+  const sizes = [];
+  for (const family of v.families) {
+    const seen = new Map(),
+      pages = new Set();
+    let state = v.state,
+      isPaged = false;
+    while (pages.size < 30) {
+      const taps = tapsIn(v, state, family),
+        items = taps.filter(tap => tap.action !== 'more' && tap.args),
+        page = items.map(tap => tap.args).join(),
+        more = taps.find(tap => tap.action === 'more' && tap.args?.includes('"by"'));
+      if (pages.has(page)) break;
+      pages.add(page);
+      for (const tap of items) seen.set(tap.action + tap.args, tap.action);
+      if (!more) break;
+      isPaged = true;
+      state = await v.runAction('more', more.args, state, family);
+    }
+    sizes.push({ family, seen, isPaged });
+  }
+  for (const { family, seen, isPaged } of sizes)
+    if (isPaged && sizes.some(other => [...other.seen].some(([item, action]) => !seen.has(item) && [...seen.values()].includes(action))))
+      v.weak.push({ id: 'P32', family, text: '"more" never comes to some items that another size offers. Give the art the items from `from` on and not `from` itself, let `from` and `total` count the items that take taps (in a chart, the jobs), and move on by `shown`' });
 }
 
 async function walkFamily(v, family, lots) {

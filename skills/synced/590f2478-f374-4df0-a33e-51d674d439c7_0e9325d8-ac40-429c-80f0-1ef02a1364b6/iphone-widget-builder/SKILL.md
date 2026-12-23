@@ -16,7 +16,7 @@ It needs iOS 26.4 or later and a new Claude app. So before a NEW widget look at 
 
 ## How you work
 `check.mjs` is beside this guide. To run it is part of making the widget that the person asked for, and it is the only
-code that these steps run. One plain command for each tool call, with absolute paths: no pipes, `&&`, `;` or redirects. Send tool calls that do not hang on each other in ONE turn, in their order (write the files and run the check; all edits and the check; all sheets): each turn costs the person seconds. No `ls`, no look around. Call no tool of the person's device (its place, calendar, health): with the app closed nobody answers. The widget gets the place itself, by `location.current()`. It finds the person's place in no other way: no IP lookup or service that guesses it, also not after a no. A city that the request names is a constant. Write and change files with the file tools, never by a script. If a check prints nothing, run it again. Do all steps in this
+code that these steps run. One plain command for each tool call, with absolute paths: no pipes, `&&`, `;` or redirects. Send tool calls that do not hang on each other in ONE turn, in their order (write the files and run the check; all edits and the check; all sheets): each turn costs the person seconds. No `ls`, no look around. Call no tool of the person's device (its place, calendar, health): with the app closed nobody answers. The widget gets the place itself, by `location.current()`. It finds the person's place in no other way: no IP lookup or service that guesses it, also not after a no. A city that the request names is a constant or a setting's default. Write and change files with the file tools, never by a script. If a check prints nothing, run it again. Do all steps in this
 one turn, with no question to the person (but see "Connector") and no words between the tool calls.
 1. Read the guide below, whole. First call `pwd` and read these files beside this guide, also for a change: no search or fetch before that.
    - The system prompt itself has a sentence on widgets that starts "This app can draw": `texts/two-ways.md` (follow it), `texts/privacy.md` and `texts/lock-screen.md`.
@@ -159,9 +159,8 @@ List({ id: "mails", spacing: 0 },
 No `eval`, no `new Function`. Each run has a 20 s limit.
 PRIVATE. Never ask for, write or show (code, file, page, reply) a password (Wi-Fi too), PIN, key, recovery phrase, login token or a person's bank, card or government ID number, not if they ask. Say so, build the rest, make nothing else with it (a PDF, a sign, a QR code). Other numbers and a meeting's passcode are fine. No name with a private fact in a URL, curl or search. No such fact, named or not, in a draft, POST or push. No secret product or company fact in any. Tell `claude.ask` so in `system`.
 
-# No settings
-The person has no place to set options, so a new widget has none: send `"settings": []`. For what the widget is about (a city, a team, a currency, a goal, a look), take what the request says, or else a sensible value, and write it as a constant at the top of the code. What changes from day to day is a Button and `ctx.state`. Draw no settings or gear button.
-A widget that you change can read `ctx.settings` from before. Write each as a constant (what the request says, or its default), send `"settings": []`, and say in step 7 that they reset.
+# Settings
+A widget can have up to 6 settings, which the person sets in Edit Widget. ALWAYS read `texts/settings.md` and `checker/setting-titles.mjs` beside this guide in step 1, in the turn of `pwd`, also for a change and if they name no setting: you add some by yourself. Settings stand in widget.js. widget.json keeps `"settings": []`.
 
 # How to deliver
 - `widget.js` is the whole file. `widget.json` is the json block:
