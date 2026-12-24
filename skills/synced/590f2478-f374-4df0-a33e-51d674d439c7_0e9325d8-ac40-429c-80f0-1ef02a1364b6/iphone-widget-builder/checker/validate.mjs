@@ -63,7 +63,11 @@ const PASSES = [
   (v) => checkSettings(v, validate),
   addPicturesAfterTaps
 ];
-const PAINTED_PASSES = [...PASSES.filter((pass) => ![checkItems, walkFarther, checkReach, playWeeksOfUse].includes(pass)), (v) => painted.drawStates(v)];
+const PAINTED_PASSES = [
+  ...PASSES.filter((pass) => ![checkItems, walkFarther, checkReach, playWeeksOfUse].includes(pass)),
+  (v) => painted.drawStates(v),
+  (v) => painted.checkLargeText(v)
+];
 export async function validate(options) {
   const input = { ...options };
   for (const [key, value] of Object.entries(DEFAULTS))
@@ -102,7 +106,7 @@ function faultsOfInput({ code, hosts, location, connector }) {
   if (connector && location)
     faults.push(whole("input", "a widget has a connector or the location, not the two"));
   if (painted.isPainted(code) && /\.lettering\s*\(/.test(code))
-    faults.push(whole("code", 'write c.lettering?.(...), with "?.": the iPhone has no such function'));
+    faults.push(whole("code", 'write c.lettering?.(...), with "?.": an older app has no such function'));
   if (/fahrenheit/i.test(code) && !code.includes("units.temperature")) {
     faults.push(new Fault("code", 'the code has Fahrenheit and does not read `ctx.units.temperature`. That is what the person set in iOS, and the region in `ctx.locale` does not tell it. Use it with no setting for units, and for the "Automatic" option of such a setting', { head: "units" }));
   }

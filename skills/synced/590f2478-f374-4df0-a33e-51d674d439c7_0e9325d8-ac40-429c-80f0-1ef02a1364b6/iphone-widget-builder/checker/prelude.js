@@ -208,6 +208,7 @@
         .map(([family, names]) => [family, (Array.isArray(names) ? names : []).map(String)])),
       layouts: layouts(),
       settings: declaredSettings(),
+      paintsLargeText: widget.largeText === true,
     });
   };
   globalThis.__run = async function (kind, name, argsJSON, stateJSON, ctxJSON) {

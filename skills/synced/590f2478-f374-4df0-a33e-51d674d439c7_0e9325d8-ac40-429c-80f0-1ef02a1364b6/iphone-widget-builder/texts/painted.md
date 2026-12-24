@@ -39,11 +39,12 @@ The check measures these, and contrast.
 ```js
 widget = {
   layout: 2, // required
+  largeText: true, // required
   initialState: { count: 0 }, // plain JSON
   refreshMinutes: 30, // optional, >= 5. How often load() runs again
   async load(ctx) { ... }, // optional. Fetch data. Mutate ctx.state, return nothing
   render(ctx) { // required, synchronous, pure. Returns ONE node
-    const d = { count: ctx.state.count }; // the real data, in the shape of SAMPLE
+    const d = { count: ctx.state.count, largeText: ctx.largeText }; // the real data, in the shape of SAMPLE, and always largeText
     return ZStack({ align: "topLeading", fullBleed: true, containerBackground: GROUND },
       Canvas({ key: JSON.stringify(d), label: "What VoiceOver says" }, (c, w, h) => picture(c, w, h, d)),
       places(ctx, d).map(({ name, index, offset, width, height }) =>
@@ -58,6 +59,7 @@ live.js gets 4 names from the art, for each size:
 - `GROUND` is the color at its edges.
 - `places(ctx, d)` says where the painter put each place that you named: lay its Button, Link or live Text there. `index` is that of its item in `d`, and `color` is the ink for a Text. A small size can lack some.
 - `front(c, w, h, d)` paints the light part that changes each minute (hands, digits). Give it a second Canvas on top with no key, keep those fields out of the first one's key, and give the timeline an entry for each of the next 60 minutes, also with a Button. Where `--updates` asks for a live Text, name a blank place for it instead.
+`ctx.largeText` is true at the largest text sizes: the art then has larger letters. Keep the same data and nodes then, and only then raise each visible Text to font 22 or more.
 With Open-Meteo the host writes a small credit in the bottom right corner: lay nothing over the lowest 16 pt there.
 
 # Date helpers
