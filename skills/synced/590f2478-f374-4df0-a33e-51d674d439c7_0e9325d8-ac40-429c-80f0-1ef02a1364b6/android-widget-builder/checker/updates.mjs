@@ -159,11 +159,11 @@ export function parseUpdates(value, prompt = '', holdsWords = true) {
       if (
         !Array.isArray(row.reads) ||
         !row.reads.every(name => typeof name === 'string' && name.trim() && name.length <= 60) ||
-        row.reads.length > 8
+        row.reads.length > 16
       )
         errors.push(
           at +
-            '"reads" lists the names of the connectors that a run reads, as the person sees them in Claude\'s settings. [] if it reads only the web',
+            '"reads" lists the names of the connectors that a run reads, as --connector says, 16 at most. [] if it reads only the web',
         );
     }
     rows.push(row);

@@ -176,7 +176,7 @@ export const callOf = (action, args) => JSON.stringify([action, ...Object.keys(i
 export const SECOND_WRITE = 'a second write in one tap. With claude.ask or a tool that sends (for fetch, also with `feed`) the app can ask the person before a write, and only once in a tap: give each write its own tap';
 
 const isOfGoogle = grant => /^(gmail|google (calendar|drive))\b/i.test(grant.name);
-export const isOfMicrosoft = grant => /microsoft|365|office|outlook|teams|sharepoint|onedrive/i.test(grant.name);
+export const isOfMicrosoft = grant => /microsoft|365|office|outlook|teams|sharepoint|onedrive/i.test(grant.name.replace(/[ _][\da-f]{8}$/i, ''));
 
 const idOf = (tool, calledAs) => (calledAs === undefined ? tool : calledAs + '/' + tool);
 

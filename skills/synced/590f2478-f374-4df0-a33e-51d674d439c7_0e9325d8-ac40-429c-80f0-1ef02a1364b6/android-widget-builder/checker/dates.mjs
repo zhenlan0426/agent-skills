@@ -156,7 +156,7 @@ export function clockTimesIn(text, isRequest = false) {
       /^\s*\(?(?:UTC|GMT|Z\b|[A-Z]{1,4}T\b|UK\b|US\b|\p{L}+ time\b|(?:in|at) \p{Lu}|(?:Eastern|Central|Mountain|Pacific|Atlantic)\b)/u.test(
         text.slice(end, end + 24),
       );
-  for (const m of text.matchAll(/(?<![\d:.])(\d{1,2})(?::([0-5]\d))?\s?(a\.?m\.?|p\.?m\.?|(?<=\d)[ap](?![a-z]))(?![a-z])/gi))
+  for (const m of text.matchAll(/(?<![\d:.])(\d{1,2})(?::([0-5]\d))?\s?(a\.?m\.?|p\.?m\.?|(?<=\b\d{1,2})[ap]\b)(?![a-z])/gi))
     if (Number(m[1]) >= 1 && Number(m[1]) <= 12 && !zoned(m.index + m[0].length))
       out.push({ said: m[0].trim(), at: ((Number(m[1]) % 12) + (/^p/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2] ?? 0) });
   for (const m of text.matchAll(/(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?![\d:]|\s?[ap]\.?m?\b)/gi))

@@ -50,8 +50,8 @@ export async function check(input, options = {}) {
     const connector = { name: oneLine(c.name, 40), tools: sorted(unique(c.tools)), reads: Array.isArray(c.reads) ? c.reads : [], ...(list && { calledAs: c.name }) },
       replies = list && isObject(options.replies) ? new Map(Object.entries(options.replies)).get(c.name) : options.replies;
     grants.push(connector);
-    if (!connector.name || chars(oneLine(c.name, 1000)).length > 40)
-      return refuse(['"name" is the name of the connector as Claude\'s settings show it, 1 to 40 characters']);
+    if (!connector.name || chars(oneLine(c.name, 1000)).length > 60)
+      return refuse(['"name" is the name of the connector as --connector says, 1 to 60 characters']);
     if (connector.tools.length > 24) return refuse(['at most 24 tools. List only those that the code calls']);
     const unknown = connector.tools.filter(tool => !isToolName(tool) || tool.startsWith('mcp__'));
     if (unknown.length)
