@@ -56,6 +56,9 @@ TEXT_EXTENSIONS = {
 # Extensions we render as inline images
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
 
+# The names under which a browser on this computer opens the page
+LOCAL_NAMES = {"localhost", "127.0.0.1"}
+
 # MIME type overrides for common types
 MIME_OVERRIDES = {
     ".svg": "image/svg+xml",
@@ -449,7 +452,26 @@ class ReviewHandler(BaseHTTPRequestHandler):
         self.benchmark_path = benchmark_path
         super().__init__(*args, **kwargs)
 
+    def _refuse_other_sites(self) -> bool:
+        """Answer 403 and return True, unless the request comes from this page.
+
+        Any website that the person has open can make their browser send a
+        request here, and Claude reads what is saved as the person's own words.
+        A browser names the sending page in Origin, which only a GET may leave
+        out. The name in Host must be a local one, because a website can point a
+        name of its own at this computer.
+        """
+        host = self.headers.get("Host", "").lower()
+        page = f"http://{host}"
+        origin = self.headers.get("Origin", page if self.command == "GET" else "").lower()
+        if host.partition(":")[0] in LOCAL_NAMES and origin == page:
+            return False
+        self.send_error(403, explain="Open the review page at its http://localhost address, or write it to a file with --static")
+        return True
+
     def do_GET(self) -> None:
+        if self._refuse_other_sites():
+            return
         if self.path == "/" or self.path == "/index.html":
             # Regenerate HTML on each request (re-scans workspace for new outputs)
             runs = find_runs(self.workspace)
@@ -463,6 +485,8 @@ class ReviewHandler(BaseHTTPRequestHandler):
             content = html.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            # Another site that frames this page could make the person click or type in it unseen.
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)
@@ -479,6 +503,8 @@ class ReviewHandler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self) -> None:
+        if self._refuse_other_sites():
+            return
         if self.path == "/api/feedback":
             length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(length)

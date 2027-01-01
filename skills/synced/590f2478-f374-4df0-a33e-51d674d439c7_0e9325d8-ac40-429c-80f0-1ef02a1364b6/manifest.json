@@ -1,5 +1,5 @@
 {
-  "lastUpdated": 1798770718261,
+  "lastUpdated": 1798803682066,
   "skills": [
     {
       "skillId": "import-memory",
@@ -13,8 +13,7 @@
       "name": "web-artifacts-builder",
       "description": "Suite of tools for creating elaborate, multi-component claude.ai HTML artifacts using modern frontend web technologies (React, Tailwind CSS, shadcn/ui). Use for complex artifacts requiring state management, routing, or shadcn/ui components - not for simple single-file HTML/JSX artifacts.",
       "source": "anthropic-example",
-      "updatedAt": "2026-09-14T19:41:01.557439Z",
-      "creatorType": "anthropic"
+      "updatedAt": "2027-01-01T11:00:24.138651Z"
     },
     {
       "skillId": "docs",
@@ -35,7 +34,7 @@
       "name": "skill-creator",
       "description": "Create new skills, modify and improve existing skills, and measure skill performance. Use when users want to create a skill from scratch, edit, or optimize an existing skill, run evals to test a skill, benchmark skill performance with variance analysis, or optimize a skill's description for better triggering accuracy.",
       "source": "anthropic-example",
-      "updatedAt": "2026-12-07T18:00:26.588363Z"
+      "updatedAt": "2027-01-01T11:00:24.138651Z"
     },
     {
       "skillId": "xlsx",

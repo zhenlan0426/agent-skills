@@ -634,7 +634,7 @@
   <div class="done-overlay" id="done-overlay">
     <div class="done-card">
       <h2>Review Complete</h2>
-      <p>Your feedback has been saved. Go back to your Claude Code session and tell Claude you're done reviewing.</p>
+      <p id="done-text"></p>
       <div class="btn-row">
         <button onclick="closeDoneDialog()">OK</button>
       </div>
@@ -844,9 +844,12 @@
             container.appendChild(sheetLabel);
           }
 
-          const htmlStr = XLSX.utils.sheet_to_html(ws, { editable: false });
+          // Keep only each cell's text, because sheet_to_html would let rich text or a link run as a script in this page.
+          for (const ref of Object.keys(ws)) {
+            if (!ref.startsWith("!")) ws[ref] = { t: "s", v: XLSX.utils.format_cell(ws[ref]) };
+          }
           const wrapper = document.createElement("div");
-          wrapper.innerHTML = htmlStr;
+          wrapper.innerHTML = XLSX.utils.sheet_to_html(ws);
           container.appendChild(wrapper);
         }
       } catch (err) {
@@ -1013,10 +1016,11 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reviews, status: "in_progress" }),
-      }).then(() => {
+      }).then((resp) => {
+        if (!resp.ok) throw new Error("not saved");
         document.getElementById("feedback-status").textContent = "Saved";
       }).catch(() => {
-        // Static mode or server unavailable — no-op on auto-save,
+        // Static mode, or the server is unavailable or refused it — no-op on auto-save,
         // feedback will be downloaded on final submit
         document.getElementById("feedback-status").textContent = "Will download on submit";
       });
@@ -1045,10 +1049,11 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: payload,
-      }).then(() => {
-        document.getElementById("done-overlay").classList.add("visible");
+      }).then((resp) => {
+        if (!resp.ok) throw new Error("not saved");
+        showDone("Your feedback has been saved. Go back to your Claude Code session and tell Claude you're done reviewing.");
       }).catch(() => {
-        // Server not available (static mode) — download as file
+        // Server not available (static mode), or it didn't save — download as file
         const blob = new Blob([payload], { type: "application/json" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -1056,8 +1061,13 @@
         a.download = "feedback.json";
         a.click();
         URL.revokeObjectURL(url);
-        document.getElementById("done-overlay").classList.add("visible");
+        showDone("Your feedback was downloaded as feedback.json. Go back to your Claude Code session, tell Claude you're done reviewing, and give it that file.");
       });
+    }
+
+    function showDone(text) {
+      document.getElementById("done-text").textContent = text;
+      document.getElementById("done-overlay").classList.add("visible");
     }
 
     function closeDoneDialog() {

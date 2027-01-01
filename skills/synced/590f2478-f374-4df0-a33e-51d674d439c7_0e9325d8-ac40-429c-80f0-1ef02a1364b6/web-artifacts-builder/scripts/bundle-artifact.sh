@@ -36,8 +36,9 @@ echo "🧹 Cleaning previous build..."
 rm -rf dist bundle.html
 
 # Build with Parcel
+# Parcel copies any environment variable that the code names into the page, so it runs without the caller's, which may hold keys.
 echo "🔨 Building with Parcel..."
-pnpm exec parcel build index.html --dist-dir dist --no-source-maps
+env -i PATH="$PATH" HOME="$HOME" pnpm exec parcel build index.html --dist-dir dist --no-source-maps
 
 # Inline everything into single HTML
 echo "🎯 Inlining all assets into single HTML file..."

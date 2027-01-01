@@ -53,6 +53,13 @@ if [ ! -f "$COMPONENTS_TARBALL" ]; then
   exit 1
 fi
 
+# If create-vite cancels because the folder has files in it, it still exits with 0, and the steps below could overwrite them.
+# create-vite counts a folder with only .git as empty, so this check does too.
+if [ -e "$PROJECT_NAME" ] && ls -A "$PROJECT_NAME" | grep -qvx '\.git'; then
+  echo "❌ Error: '$PROJECT_NAME' already exists and isn't an empty folder. Nothing in it was changed. Choose another name."
+  exit 1
+fi
+
 echo "🚀 Creating new React + Vite project: $PROJECT_NAME"
 
 # Create new Vite project (always use latest create-vite, pin vite version later)
